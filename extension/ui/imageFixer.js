@@ -186,38 +186,86 @@
 
           var originalSizeKB = Math.round((file.size / 1024) * 10) / 10;
 
-          // STEP 4: Progressive compression loop through quality steps
-          function tryQuality(index) {
-            if (index >= QUALITY_STEPS.length) {
+          // STEP 4: Binary-search the JPEG quality to get the largest file that is still at or below maxKB
+          var minQ = 0.05;
+          var maxQ = 0.98;
+          var iterations = 7;
+
+          // 1. Test highest quality first
+          canvasToBlob(canvas, maxQ).then(function (maxBlob) {
+            var maxSizeKB = Math.round((maxBlob.size / 1024) * 10) / 10;
+            if (maxSizeKB <= spec.maxKB) {
               resolve({
-                error: 'Unable to compress image under ' + spec.maxKB + ' KB at ' + targetW + 'x' + targetH + 'px without excessive degradation.'
+                blob: maxBlob,
+                widthPx: targetW,
+                heightPx: targetH,
+                sizeKB: maxSizeKB,
+                originalSizeKB: originalSizeKB,
+                quality: maxQ,
+                isBelowMin: (typeof spec.minKB === 'number' && maxSizeKB < spec.minKB),
+                minKB: (typeof spec.minKB === 'number') ? spec.minKB : null
               });
               return;
             }
 
-            var q = QUALITY_STEPS[index];
-            canvasToBlob(canvas, q).then(function (blob) {
-              var sizeKB = Math.round((blob.size / 1024) * 10) / 10;
-              if (sizeKB <= spec.maxKB) {
-                // Success: within threshold
+            // 2. Test lowest quality
+            canvasToBlob(canvas, minQ).then(function (minBlob) {
+              var minSizeKB = Math.round((minBlob.size / 1024) * 10) / 10;
+              if (minSizeKB > spec.maxKB) {
                 resolve({
-                  blob: blob,
-                  widthPx: targetW,
-                  heightPx: targetH,
-                  sizeKB: sizeKB,
-                  originalSizeKB: originalSizeKB,
-                  quality: q
+                  error: 'Unable to compress image under ' + spec.maxKB + ' KB at ' + targetW + 'x' + targetH + 'px without excessive degradation.'
                 });
-              } else {
-                // Try next lower quality step
-                tryQuality(index + 1);
+                return;
               }
-            }).catch(function (blobErr) {
-              resolve({ error: 'Canvas encoding failed: ' + blobErr.message });
-            });
-          }
 
-          tryQuality(0);
+              // 3. Binary search for largest file <= maxKB
+              var low = minQ;
+              var high = maxQ;
+              var bestBlob = minBlob;
+              var bestQuality = minQ;
+              var bestSizeKB = minSizeKB;
+              var currentIter = 0;
+
+              function searchStep() {
+                if (currentIter >= iterations) {
+                  resolve({
+                    blob: bestBlob,
+                    widthPx: targetW,
+                    heightPx: targetH,
+                    sizeKB: bestSizeKB,
+                    originalSizeKB: originalSizeKB,
+                    quality: Math.round(bestQuality * 100) / 100,
+                    isBelowMin: (typeof spec.minKB === 'number' && bestSizeKB < spec.minKB),
+                    minKB: (typeof spec.minKB === 'number') ? spec.minKB : null
+                  });
+                  return;
+                }
+
+                currentIter++;
+                var mid = (low + high) / 2;
+                canvasToBlob(canvas, mid).then(function (blob) {
+                  var sizeKB = Math.round((blob.size / 1024) * 10) / 10;
+                  if (sizeKB <= spec.maxKB) {
+                    bestBlob = blob;
+                    bestQuality = mid;
+                    bestSizeKB = sizeKB;
+                    low = mid; // Seek higher quality for largest file
+                  } else {
+                    high = mid; // Reduce quality
+                  }
+                  searchStep();
+                }).catch(function (err) {
+                  resolve({ error: 'Canvas encoding failed: ' + err.message });
+                });
+              }
+
+              searchStep();
+            }).catch(function (minErr) {
+              resolve({ error: 'Canvas encoding failed: ' + minErr.message });
+            });
+          }).catch(function (maxErr) {
+            resolve({ error: 'Canvas encoding failed: ' + maxErr.message });
+          });
         }).catch(function (loadErr) {
           resolve({ error: loadErr.message || 'Unable to decode image file.' });
         });

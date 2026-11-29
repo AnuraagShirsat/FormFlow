@@ -146,14 +146,92 @@
     });
   }
 
+  /**
+   * Masks any 12-digit number sequence or Aadhaar number to 'XXXX XXXX 1234'.
+   * Never displays full 12-digit numbers.
+   *
+   * @param {string|number} val
+   * @returns {string} Masked string.
+   */
+  function maskAadhaar(val) {
+    if (val === null || val === undefined) return '';
+    var str = String(val).trim();
+    var digitsOnly = str.replace(/\D/g, '');
+    if (digitsOnly.length === 12) {
+      return 'XXXX XXXX ' + digitsOnly.slice(-4);
+    }
+    return str.replace(/\b\d{4}\s?\d{4}\s?(\d{4})\b/g, 'XXXX XXXX $1')
+              .replace(/\b\d{12}\b/g, function (match) {
+                return 'XXXX XXXX ' + match.slice(-4);
+              });
+  }
+
+  /**
+   * Sanitizes extracted field values for display and storage.
+   * Enforces privacy guards:
+   * - Never displays an id_number or any 12-digit number.
+   * - If an Aadhaar number somehow arrives, masks to 'XXXX XXXX 1234'.
+   *
+   * @param {string} key Field key name.
+   * @param {any} val Raw field value.
+   * @returns {{ displayVal: string|null, saveKey: string, saveVal: string|null }}
+   */
+  function sanitizeExtractedField(key, val) {
+    if (val === null || val === undefined) {
+      return { displayVal: null, saveKey: key, saveVal: null };
+    }
+    var strVal = String(val).trim();
+    if (strVal === '') {
+      return { displayVal: null, saveKey: key, saveVal: null };
+    }
+
+    var cleanKey = String(key || '').toLowerCase().replace(/[-_]/g, '');
+    var digitsOnly = strVal.replace(/\D/g, '');
+
+    // Never display raw 12-digit numbers or id_number
+    if (cleanKey.includes('aadhaar') || cleanKey === 'uid' || cleanKey === 'uidai' || digitsOnly.length === 12) {
+      var last4 = digitsOnly.slice(-4);
+      return {
+        displayVal: 'XXXX XXXX ' + last4,
+        saveKey: 'aadhaarLast4',
+        saveVal: last4
+      };
+    }
+
+    if (cleanKey === 'idnumber' || cleanKey === 'idno') {
+      // id_number is forbidden from raw display; if it has 12 digits treat as Aadhaar, else suppress
+      if (digitsOnly.length === 12) {
+        var l4 = digitsOnly.slice(-4);
+        return {
+          displayVal: 'XXXX XXXX ' + l4,
+          saveKey: 'aadhaarLast4',
+          saveVal: l4
+        };
+      }
+      return { displayVal: null, saveKey: key, saveVal: null };
+    }
+
+    // Mask any inadvertent 12-digit number sequence in value
+    var safeDisplay = maskAadhaar(strVal);
+    return {
+      displayVal: safeDisplay,
+      saveKey: key,
+      saveVal: strVal
+    };
+  }
+
   // Expose to window.FormFlow.ui
   root.FormFlow.ui.checkUpload = checkUpload;
+  root.FormFlow.ui.maskAadhaar = maskAadhaar;
+  root.FormFlow.ui.sanitizeExtractedField = sanitizeExtractedField;
 
   // Support CommonJS testing environments
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       checkUpload: checkUpload,
       detectMagicType: detectMagicType,
+      maskAadhaar: maskAadhaar,
+      sanitizeExtractedField: sanitizeExtractedField,
       MAX_FILE_SIZE_BYTES: MAX_FILE_SIZE_BYTES
     };
   }

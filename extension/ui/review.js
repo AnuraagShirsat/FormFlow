@@ -8,17 +8,20 @@
  *    - docType dropdown with: aadhaar, marksheet_10th, marksheet_12th, income_certificate, caste_certificate.
  *    - Validates files with window.FormFlow.ui.checkUpload(file). Files remain in memory only.
  *    - Real mode: sends base64 to EXTRACT_DOCUMENT background message. Dummy mode: uses dummy data.
- *    - Merges extracted values with confidence >= 0.5 into profile. aadhaarLast4 only.
- *    - Displays short list of extracted fields.
+ *    - Extracted fields: masks any 12-digit number / Aadhaar to 'XXXX XXXX 1234', never displays id_number.
+ *    - Displays confidence chip per field and lets student untick any field before saving to profile.
+ *    - Only ticked fields go to saveProfile.
  *
  * 2. window.FormFlow.ui.renderReviewPanel(container, ctx)
  *    - Creates review plan using window.FormFlow.createFillPlan(fields, profile).
- *    - Displays field label, editable value input, and status chip (green vs red).
- *    - Handles profileKey null safely for unmatched red fields.
- *    - Edits update a local plan copy only; profile remains untouched.
- *    - Single "Fill form" button passes approved plan to window.FormFlow.fillFields(plan).
- *    - Displays filledCount, skippedCount, errors. NEVER submits forms.
- *    - Provides Undo button calling window.FormFlow.undoFill() using canUndo().
+ *    - Displays three tiers: green chip (will fill), amber chip (needs review) with reason and 'Use this' checkbox,
+ *      and red chip (user fills manually).
+ *    - Editable input updates local plan copy only; profile remains untouched.
+ *    - "Fill form" passes FULL plan to window.FormFlow.fillFields (filler outlines red fields).
+ *    - Displays result summary with returned counts: filled, needs your attention, missing.
+ *    - Shows result.errors if any.
+ *    - Provides working Undo button calling window.FormFlow.undoFill().
+ *    - ZERO inline styles; all styling handled via adoptedStyleSheets classes.
  */
 
 (function (root) {
@@ -86,9 +89,8 @@
     });
 
     var docSelect = el('select', null, {
-      class: 'ff-btn',
-      id: 'ff-doc-type-select',
-      style: 'width: 100%; margin-bottom: 12px;'
+      class: 'ff-btn ff-select',
+      id: 'ff-doc-type-select'
     }, docSelectOptions);
 
     docSelect.addEventListener('change', function () {
@@ -115,35 +117,34 @@
 
     // Drag and drop zone
     var dropZone = el('div', null, {
-      class: 'ff-card',
+      class: 'ff-card ff-dropzone',
       role: 'region',
       tabindex: '0',
-      'aria-label': 'Document file drop area',
-      style: 'text-align: center; padding: 24px 16px; border-style: dashed; cursor: pointer;'
+      'aria-label': 'Document file drop area'
     }, [
-      el('div', '📁 Drag & drop document here', { style: 'font-weight: 600; margin-bottom: 6px;' }),
-      el('div', 'Supports JPEG, PNG, or PDF up to 5 MB (files stay in memory only)', { style: 'font-size: 11px; color: #94a3b8; margin-bottom: 12px;' }),
+      el('div', '📁 Drag & drop document here', { class: 'ff-dropzone-title' }),
+      el('div', 'Supports JPEG, PNG, or PDF up to 5 MB (files stay in memory only)', { class: 'ff-subtext' }),
       chooseBtn,
       fileInput
     ]);
 
-    // Drag and drop event listeners
+    // Drag and drop event listeners using CSS classes
     dropZone.addEventListener('dragover', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      dropZone.style.borderColor = '#38bdf8';
+      dropZone.classList.add('ff-dropzone-active');
     });
 
     dropZone.addEventListener('dragleave', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      dropZone.style.borderColor = '';
+      dropZone.classList.remove('ff-dropzone-active');
     });
 
     dropZone.addEventListener('drop', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      dropZone.style.borderColor = '';
+      dropZone.classList.remove('ff-dropzone-active');
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
         handleIncomingFile(e.dataTransfer.files[0]);
       }
@@ -197,7 +198,6 @@
         var dummyData = (root.FormFlow.ui.dummy && root.FormFlow.ui.dummy.extractDocument)
           ? root.FormFlow.ui.dummy.extractDocument
           : { docType: selectedDocType, fields: {} };
-
         processExtractionResults(dummyData);
         return;
       }
@@ -240,79 +240,167 @@
     }
 
     /**
-     * Merges high-confidence extracted fields into profile and renders output.
+     * Sanitizes extracted fields, renders checkbox review list, and allows user to untick fields before saving.
+     * Task 6 invariants:
+     * - Never displays an id_number or any 12-digit number.
+     * - If an Aadhaar number arrives, shows only 'XXXX XXXX 1234'.
+     * - Shows a confidence chip per field.
+     * - Only ticked fields go to saveProfile.
+     *
      * @param {Object} extractionResponse
      */
     function processExtractionResults(extractionResponse) {
       var rawFields = extractionResponse.fields || {};
-      var updates = {};
-      var savedItems = [];
+      var itemsToReview = [];
+
+      var sanitizeFn = (root.FormFlow.ui && typeof root.FormFlow.ui.sanitizeExtractedField === 'function')
+        ? root.FormFlow.ui.sanitizeExtractedField
+        : function (k, v) {
+            if (!v) return { displayVal: null, saveKey: k, saveVal: null };
+            var s = String(v).trim();
+            var digits = s.replace(/\D/g, '');
+            if (digits.length === 12) {
+              return { displayVal: 'XXXX XXXX ' + digits.slice(-4), saveKey: 'aadhaarLast4', saveVal: digits.slice(-4) };
+            }
+            if (k.toLowerCase().includes('id_number') || k.toLowerCase() === 'idnumber') {
+              return { displayVal: null, saveKey: k, saveVal: null };
+            }
+            return { displayVal: s, saveKey: k, saveVal: s };
+          };
 
       Object.keys(rawFields).forEach(function (k) {
         var item = rawFields[k];
-        // Merge only values that are not null with confidence >= 0.5
-        if (item && item.value !== null && item.value !== undefined && typeof item.confidence === 'number' && item.confidence >= 0.5) {
-          var strVal = String(item.value).trim();
-          if (strVal !== '') {
-            // CRITICAL PRIVACY GUARD: Never store full Aadhaar numbers, only aadhaarLast4
-            if (k === 'aadhaar' || k === 'aadhaarNumber') {
-              var last4 = strVal.replace(/\D/g, '').slice(-4);
-              if (last4) {
-                updates.aadhaarLast4 = last4;
-                savedItems.push({ name: 'Aadhaar (Last 4)', value: last4, confidence: item.confidence });
-              }
-            } else if (k === 'aadhaarLast4') {
-              var last4Direct = strVal.replace(/\D/g, '').slice(-4);
-              updates.aadhaarLast4 = last4Direct;
-              savedItems.push({ name: 'Aadhaar (Last 4)', value: last4Direct, confidence: item.confidence });
-            } else {
-              updates[k] = strVal;
-              savedItems.push({ name: k, value: strVal, confidence: item.confidence });
-            }
-          }
+        if (!item || item.value === null || item.value === undefined) return;
+        var conf = (typeof item.confidence === 'number') ? item.confidence : 0.8;
+        if (conf < 0.4) return; // Drop extreme low confidence hallucinations
+
+        var sanitized = sanitizeFn(k, item.value);
+        if (!sanitized || !sanitized.displayVal) {
+          // Never display forbidden id_number or invalid data
+          return;
         }
+
+        var labelName = (sanitized.saveKey === 'aadhaarLast4') ? 'Aadhaar (Last 4)' : k;
+
+        itemsToReview.push({
+          key: k,
+          saveKey: sanitized.saveKey,
+          labelName: labelName,
+          displayVal: sanitized.displayVal,
+          saveVal: sanitized.saveVal,
+          confidence: conf
+        });
       });
 
-      // Save updates into profile
-      if (Object.keys(updates).length > 0 && ctx && typeof ctx.saveProfile === 'function') {
-        Promise.resolve(ctx.saveProfile(updates)).then(function () {
-          if (typeof ctx.onProfileChanged === 'function') {
-            ctx.onProfileChanged();
-          }
-        });
-      }
-
-      showStatus('Document processed! ' + savedItems.length + ' field(s) saved to profile.', false);
-
-      // Render extracted fields list
+      // Clear existing results container
       while (resultsBox.firstChild) {
         resultsBox.removeChild(resultsBox.firstChild);
       }
 
-      if (savedItems.length > 0) {
-        var resultsCard = el('div', null, { class: 'ff-card', style: 'margin-top: 12px;' }, [
-          el('div', 'Extracted Document Fields', { class: 'ff-card-header' })
-        ]);
+      if (itemsToReview.length === 0) {
+        showStatus('No verifiable fields found in document.', true);
+        return;
+      }
 
-        savedItems.forEach(function (it) {
-          var confPct = Math.round(it.confidence * 100);
-          var row = el('div', null, { class: 'ff-detail-row', style: 'padding: 4px 0;' }, [
-            el('strong', it.name + ': '),
-            el('span', it.value),
-            el('span', ' (' + confPct + '% confidence)', { style: 'color: #94a3b8; font-size: 10px;' })
-          ]);
-          resultsCard.appendChild(row);
+      showStatus('Document processed! Review extracted values below.', false);
+
+      var resultsCard = el('div', null, { class: 'ff-card ff-extract-card' }, [
+        el('div', 'Extracted Document Fields', { class: 'ff-card-header' }),
+        el('div', 'Untick any field before saving if extraction is inaccurate:', { class: 'ff-card-body' })
+      ]);
+
+      var checkboxes = [];
+
+      itemsToReview.forEach(function (it, idx) {
+        var confPct = Math.round(it.confidence * 100);
+        var chipClass = (it.confidence >= 0.7)
+          ? 'ff-chip ff-chip-green'
+          : (it.confidence >= 0.5 ? 'ff-chip ff-chip-amber' : 'ff-chip ff-chip-red');
+
+        var cb = el('input', null, {
+          type: 'checkbox',
+          class: 'ff-checkbox',
+          id: 'ff-extract-cb-' + idx,
+          'aria-label': 'Include ' + it.labelName + ' in profile'
+        });
+        cb.checked = true; // Ticked by default
+
+        checkboxes.push({
+          checkbox: cb,
+          saveKey: it.saveKey,
+          saveVal: it.saveVal
         });
 
-        resultsBox.appendChild(resultsCard);
-        resultsBox.classList.remove('ff-hidden');
-      }
+        var leftGroup = el('label', null, {
+          class: 'ff-extract-left',
+          for: 'ff-extract-cb-' + idx
+        }, [
+          cb,
+          el('div', null, { class: 'ff-extract-meta' }, [
+            el('span', it.labelName, { class: 'ff-extract-label' }),
+            el('span', it.displayVal, { class: 'ff-extract-val' })
+          ])
+        ]);
+
+        var rightChip = el('span', confPct + '% confidence', { class: chipClass });
+
+        var row = el('div', null, { class: 'ff-extract-item' }, [
+          leftGroup,
+          rightChip
+        ]);
+
+        resultsCard.appendChild(row);
+      });
+
+      // "Save to profile" button: only ticked fields go to saveProfile
+      var saveBtn = el('button', 'Save selected to profile', {
+        type: 'button',
+        class: 'ff-btn ff-btn-primary'
+      });
+
+      saveBtn.addEventListener('click', function () {
+        var ticked = checkboxes.filter(function (entry) {
+          return entry.checkbox.checked;
+        });
+
+        if (ticked.length === 0) {
+          showStatus('No fields selected to save. Please tick at least one field.', true);
+          return;
+        }
+
+        var updates = {};
+        ticked.forEach(function (entry) {
+          updates[entry.saveKey] = entry.saveVal;
+        });
+
+        if (ctx && typeof ctx.saveProfile === 'function') {
+          saveBtn.setAttribute('disabled', '');
+          saveBtn.textContent = 'Saving...';
+          Promise.resolve(ctx.saveProfile(updates)).then(function () {
+            saveBtn.textContent = 'Saved to profile ✓';
+            showStatus('Saved ' + ticked.length + ' field(s) to profile.', false);
+            if (typeof ctx.onProfileChanged === 'function') {
+              ctx.onProfileChanged();
+            }
+          }).catch(function () {
+            saveBtn.removeAttribute('disabled');
+            saveBtn.textContent = 'Save selected to profile';
+            showStatus('Failed to save profile updates.', true);
+          });
+        }
+      });
+
+      var actionRow = el('div', null, { class: 'ff-extract-actions' }, [saveBtn]);
+      resultsCard.appendChild(actionRow);
+
+      resultsBox.appendChild(resultsCard);
+      resultsBox.classList.remove('ff-hidden');
     }
 
-    // Build panel layout
-    container.appendChild(el('div', '1. Select Document Category', { style: 'font-weight: 600; margin-bottom: 6px;' }));
+    // Build panel layout with clean semantic CSS classes
+    container.appendChild(el('div', '1. Select Document Category', { class: 'ff-section-title' }));
     container.appendChild(docSelect);
-    container.appendChild(el('div', '2. Upload Document File', { style: 'font-weight: 600; margin-bottom: 6px;' }));
+    container.appendChild(el('div', '2. Upload Document File', { class: 'ff-section-title' }));
     container.appendChild(dropZone);
     container.appendChild(statusBox);
     container.appendChild(resultsBox);
@@ -320,6 +408,16 @@
 
   /**
    * 2. Render Verification and Review Panel
+   *
+   * Tasks:
+   * - Three tiers: green chip (will fill), amber chip (needs review) with reason and 'Use this' checkbox,
+   *   red chip (user fills manually).
+   * - Editable input updates local plan copy only; profile remains untouched.
+   * - "Fill form" passes FULL plan to window.FormFlow.fillFields (filler outlines red fields).
+   * - Displays result summary with returned counts: filled, needs your attention, missing.
+   * - Shows result.errors if any.
+   * - Keep Undo button.
+   * - ZERO inline styles.
    *
    * @param {HTMLElement} container Parent DOM element.
    * @param {Object} ctx Context: { getFields(), getProfile() }
@@ -345,6 +443,7 @@
         value: p.value !== null && p.value !== undefined ? String(p.value) : '',
         confidence: typeof p.confidence === 'number' ? p.confidence : 0,
         status: p.status || 'red',
+        approved: Boolean(p.approved),
         reason: p.reason || 'Missing or unverified'
       };
     });
@@ -358,8 +457,8 @@
     }
 
     // Header intro
-    var intro = el('div', 'Review matched profile values before filling. Green fields are verified. Red fields require review or manual entry.', {
-      style: 'font-size: 12px; color: #cbd5e1; margin-bottom: 12px;'
+    var intro = el('div', 'Review matched profile values before filling. Green fields will fill automatically. Amber fields require confirmation. Red fields must be filled manually.', {
+      class: 'ff-review-intro'
     });
     container.appendChild(intro);
     container.appendChild(summaryBox);
@@ -372,23 +471,54 @@
       var matchedField = fields.find(function (f) { return f.id === planItem.fieldId; });
       var fieldLabel = (matchedField && matchedField.label) ? matchedField.label : planItem.fieldId;
 
-      var isGreen = (planItem.status === 'green');
-      var chip = el('span', isGreen ? 'Matched' : 'Missing', {
-        class: isGreen ? 'ff-chip ff-chip-green' : 'ff-chip ff-chip-red'
-      });
+      // Status chip determination: green, amber, red
+      var chipClass = 'ff-chip ff-chip-red';
+      var chipLabel = 'Fill manually';
 
-      var reasonEl = el('div', isGreen ? planItem.reason : ('Notice: ' + planItem.reason), {
-        class: 'ff-card-body',
-        style: 'font-size: 11px; color: ' + (isGreen ? '#94a3b8' : '#f87171') + ';'
-      });
+      if (planItem.status === 'green') {
+        chipClass = 'ff-chip ff-chip-green';
+        chipLabel = 'Will fill';
+      } else if (planItem.status === 'amber') {
+        chipClass = 'ff-chip ff-chip-amber';
+        chipLabel = 'Needs review';
+      }
+
+      var chip = el('span', chipLabel, { class: chipClass });
+
+      var reasonEl = el('div', planItem.reason, { class: 'ff-card-body' });
+
+      // Amber tier: checkbox 'Use this' sets item.approved
+      var amberApproveRow = null;
+      if (planItem.status === 'amber') {
+        var approveCb = el('input', null, {
+          type: 'checkbox',
+          class: 'ff-checkbox',
+          id: 'ff-approve-' + planItem.fieldId,
+          'aria-label': 'Use this value for ' + fieldLabel
+        });
+        if (planItem.approved) {
+          approveCb.checked = true;
+        }
+
+        approveCb.addEventListener('change', function () {
+          planItem.approved = approveCb.checked;
+        });
+
+        amberApproveRow = el('label', null, {
+          class: 'ff-review-amber-row',
+          for: 'ff-approve-' + planItem.fieldId
+        }, [
+          approveCb,
+          el('span', 'Use this')
+        ]);
+      }
 
       // Editable input for user review/modification
       var valInput = el('input', null, {
         type: 'text',
-        class: 'ff-btn',
+        class: 'ff-btn ff-review-input',
         value: planItem.value,
-        placeholder: 'Enter ' + fieldLabel,
-        style: 'width: 100%; margin-top: 6px; text-align: left; cursor: text;'
+        placeholder: 'Enter ' + fieldLabel
       });
 
       // User edit listener: Updates local plan copy only
@@ -397,27 +527,33 @@
         if (valInput.value.trim() !== '') {
           planItem.status = 'green';
           chip.className = 'ff-chip ff-chip-green';
-          chip.textContent = 'Edited';
+          chip.textContent = 'Will fill';
           reasonEl.textContent = 'User-provided value for form fill.';
-          reasonEl.style.color = '#94a3b8';
+          if (amberApproveRow && amberApproveRow.parentNode) {
+            amberApproveRow.remove();
+          }
         } else {
           planItem.status = 'red';
           chip.className = 'ff-chip ff-chip-red';
-          chip.textContent = 'Missing';
+          chip.textContent = 'Fill manually';
           reasonEl.textContent = 'Field value cleared.';
-          reasonEl.style.color = '#f87171';
         }
       });
 
-      var card = el('div', null, { class: 'ff-card' }, [
+      var cardChildren = [
         el('div', null, { class: 'ff-card-header' }, [
-          el('span', fieldLabel, { style: 'font-size: 13px;' }),
+          el('span', fieldLabel, { class: 'ff-field-title' }),
           chip
         ]),
         valInput,
         reasonEl
-      ]);
+      ];
 
+      if (amberApproveRow) {
+        cardChildren.push(amberApproveRow);
+      }
+
+      var card = el('div', null, { class: 'ff-card' }, cardChildren);
       list.appendChild(card);
     });
 
@@ -426,8 +562,7 @@
     // Fill form and Undo action bar
     var fillBtn = el('button', 'Fill form', {
       type: 'button',
-      class: 'ff-btn ff-btn-primary',
-      style: 'margin-right: 8px;'
+      class: 'ff-btn ff-btn-primary'
     });
 
     var undoBtn = el('button', 'Undo fill', {
@@ -436,25 +571,45 @@
       disabled: !((typeof root.FormFlow.canUndo === 'function') && root.FormFlow.canUndo())
     });
 
-    // "Fill form" action: Passes approved plan to window.FormFlow.fillFields
+    // "Fill form" action: Passes FULL plan to window.FormFlow.fillFields (filler outlines red ones)
     fillBtn.addEventListener('click', function () {
-      // Approved plan: green items and edited items only
-      var approvedPlan = localPlan.filter(function (it) {
-        return it.status === 'green' && it.value !== null && it.value !== undefined && String(it.value).trim() !== '';
-      });
-
-      if (approvedPlan.length === 0) {
-        showSummary('No verified or entered fields to populate.', true);
+      if (localPlan.length === 0) {
+        showSummary('No form fields detected.', true);
         return;
       }
 
       if (typeof root.FormFlow.fillFields === 'function') {
-        var result = root.FormFlow.fillFields(approvedPlan);
-        var msg = 'Filled ' + result.filledCount + ' field(s). Skipped ' + result.skippedCount + '.';
-        if (result.errors && result.errors.length > 0) {
+        // Pass the FULL plan without filtering out red or amber items
+        var result = root.FormFlow.fillFields(localPlan);
+
+        // Derive filled, needs your attention, and missing counts from result and local plan
+        var filled = (result && typeof result.filledCount === 'number')
+          ? result.filledCount
+          : ((result && typeof result.filled === 'number') ? result.filled : 0);
+
+        var needsAttention = (result && typeof result.needsYourAttention === 'number')
+          ? result.needsYourAttention
+          : ((result && typeof result['needs your attention'] === 'number')
+            ? result['needs your attention']
+            : ((result && typeof result.needsAttentionCount === 'number')
+              ? result.needsAttentionCount
+              : localPlan.filter(function (p) { return p.status === 'amber' && !p.approved; }).length));
+
+        var missing = (result && typeof result.missingCount === 'number')
+          ? result.missingCount
+          : ((result && typeof result.missing === 'number')
+            ? result.missing
+            : ((result && typeof result.skippedCount === 'number')
+              ? result.skippedCount
+              : localPlan.filter(function (p) { return p.status === 'red' || !p.value; }).length));
+
+        var msg = filled + ' filled, ' + needsAttention + ' needs your attention, ' + missing + ' missing.';
+        if (result && Array.isArray(result.errors) && result.errors.length > 0) {
           msg += ' Errors: ' + result.errors.join('; ');
         }
-        showSummary(msg, result.filledCount === 0);
+
+        var isError = (filled === 0 && (needsAttention > 0 || missing > 0));
+        showSummary(msg, isError);
 
         // Update undo button state
         var canUndoNow = (typeof root.FormFlow.canUndo === 'function') && root.FormFlow.canUndo();
@@ -475,9 +630,7 @@
       }
     });
 
-    var actionBar = el('div', null, {
-      style: 'margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center;'
-    }, [
+    var actionBar = el('div', null, { class: 'ff-action-bar' }, [
       fillBtn,
       undoBtn
     ]);
