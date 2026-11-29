@@ -5,7 +5,11 @@
 - Mounts inside a closed Shadow DOM (`mode: 'closed'`), shielding FormFlow from host webpage styles and scripts.
 - Implements a re-load guard (`__widgetLoaded`) and stray-host cleanup to guarantee that clicking the extension icon repeatedly never creates duplicate pills.
 - Implements `positionPanel()` to dynamically place the panel below the pill (`.ff-panel-below`) when dragged near the top of the viewport, or align it to the left (`.ff-panel-left`) when dragged near the left edge.
-- Reads `CONFIG.USE_DUMMY_DATA` dynamically rather than using a hardcoded toggle.
+- Reads `CONFIG.USE_DUMMY_DATA` dynamically rather than using a hardcoded toggle. When dummy mode is active, displays a small amber **'Demo data'** chip in the panel header so students and testers can never mistake mock data for live results.
+- Shows a **'Waking up the server…'** notice after 6 seconds of unresolved loading, warning users that the free backend may be cold-starting (can take up to ~1 minute).
+- Clears `state.errorMessage` at the start of every `loadData` and `switchLanguage` call, and on every success path, so stale errors never persist across retries or language switches. Displays a **Retry** button next to any active error.
+- Builds a `labelMap` from `state.scannedFields` (id → label) in `buildFieldsView()` so field cards show human-readable labels (e.g. *"Full name (as per Aadhaar)"*) instead of raw ids like `fullName`; falls back to `field.id` if no label is available.
+- Re-renders the Review tab when the `getProfile()` promise resolves, eliminating a live-mode race where the tab briefly showed a stale empty profile.
 - Provides W3C ARIA tabbed navigation across Required Checklist, Field Guidance, Upload, Review, and Photo Specs tabs.
 - Offers multilingual explanations (English, Kannada, Hindi) with examples and source documents.
 - Includes a "Clear my data" profile wipe triggering `window.FormFlow.clearProfile()`.
@@ -19,12 +23,22 @@
 - **Intelligent Panel Positioning (`positionPanel`):** When the user drags the pill or opens the panel, `positionPanel()` evaluates the pill's bounding client rect:
   - If `rect.top < 560px` (near the top of the screen), adds `.ff-panel-below` so the panel expands downward instead of overflowing above the viewport.
   - If `rect.left < 390px` (near the left edge), adds `.ff-panel-left` so the panel aligns left instead of clipping against the left screen boundary.
-- **Dynamic Configuration Toggle:** Replaces hardcoded dummy constants with `getUseDummyData()`, which dynamically reads `CONFIG.USE_DUMMY_DATA` (defaulting to `false` for live mode).
+- **Dynamic Configuration Toggle:** Replaces hardcoded dummy constants with `getUseDummyData()`, which dynamically reads `CONFIG.USE_DUMMY_DATA` (defaulting to `false` for live mode). When dummy mode is active a small amber chip reading *"Demo data"* is appended to the panel header title via `buildHeader()`.
+- **Cold-Start Notice:** `startColdStartTimer()` sets a 6-second `setTimeout`. If `state.isLoading` is still `true` when it fires, it sets `state.coldStartNotice` to `true` and calls `render()`. The loading view then shows the message *"Waking up the server, this can take up to a minute"* beneath the spinner. The timer is cleared as soon as data arrives, an error is shown, or dummy mode short-circuits.
+- **Error Clearing & Retry:** `state.errorMessage` is set to `''` at the beginning of `loadData()` and `switchLanguage()`. On every success branch it is cleared again. The error display renders an `ff-error-box` container with a `ff-retry-btn` button that calls `loadData()` directly, so the user can recover without reopening the panel.
+- **Field Label Map (`buildFieldsView`):** Before rendering field cards, builds `labelMap = {}` from `state.scannedFields` mapping each `field.id` to `field.label`. Card titles use `labelMap[field.id] || field.label || field.id` as `displayLabel`.
+- **Profile Re-Render on Arrival (Task 8):** `getProfile()` is called at the top of `loadData` and its `.then()` callback calls `render()` again when the promise resolves, ensuring the Review tab is never shown with a stale empty profile during live mode.
 - **Constructable Stylesheet Attachment:** Uses `CSSStyleSheet` with `sheet.replaceSync(window.FormFlow.ui.widgetCss)` and `shadowRoot.adoptedStyleSheets = [sheet]`, eliminating inline `<style>` tags.
 
 ---
 
 ## 3. Judge Questions with Short Answers
+
+**Q: Why can a user see 'Demo data' in the header?**  
+**A:** When `CONFIG.USE_DUMMY_DATA` is `true`, `buildHeader()` appends an amber chip with the text *"Demo data"* immediately after the title. This prevents testers or judges from confusing pre-seeded fixture responses with real AI extraction results.
+
+**Q: What happens if the backend is slow to respond on first load?**  
+**A:** A 6-second timer (`startColdStartTimer`) fires if the loading state has not resolved. It sets a flag that causes the loading screen to display *"Waking up the server, this can take up to a minute"*, giving users context instead of an indefinite spinner. The notice disappears as soon as data or an error arrives.
 
 **Q: What happens if a user drags the floating pill to the top of the browser window and opens the panel?**  
 **A:** `positionPanel()` detects that the pill is near the top of the viewport (`rect.top < 560px`) and automatically applies the `.ff-panel-below` CSS class. The panel then opens below the pill (`top: calc(100% + 12px)`) instead of above it, ensuring the interface remains fully visible and usable.

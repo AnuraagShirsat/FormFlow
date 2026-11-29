@@ -27,8 +27,8 @@
   root.FormFlow.__widgetLoaded = true;
 
   // Offline demonstration toggle:
-  // Reads CONFIG.USE_DUMMY_DATA if available, defaults to false
-  var getUseDummyData = function () {
+  // Reads CONFIG.USE_DUMMY_DATA if available, defaults to false if CONFIG is missing
+  var USE_DUMMY_DATA = (function () {
     if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
       return CONFIG.USE_DUMMY_DATA;
     }
@@ -36,6 +36,16 @@
       return root.CONFIG.USE_DUMMY_DATA;
     }
     return false;
+  })();
+
+  var getUseDummyData = function () {
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return CONFIG.USE_DUMMY_DATA;
+    }
+    if (root.CONFIG && typeof root.CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return root.CONFIG.USE_DUMMY_DATA;
+    }
+    return USE_DUMMY_DATA;
   };
 
   // DOM creation helper reference
@@ -58,6 +68,7 @@
     activeTab: 'checklist', // 'checklist' | 'fields' | 'upload' | 'review' | 'photo'
     language: 'en', // 'en' | 'kn' | 'hi'
     loading: false,
+    coldStartNotice: false,
     errorMessage: '',
     selectedFieldId: null,
     scannedFields: [],
@@ -65,6 +76,26 @@
     profile: null,
     statusMessage: ''
   };
+
+  // Cold start timer for Render backend waking message
+  var coldStartTimer = null;
+  function startColdStartTimer() {
+    clearColdStartTimer();
+    coldStartTimer = setTimeout(function () {
+      if (state.loading) {
+        state.coldStartNotice = true;
+        render();
+      }
+    }, 6000);
+  }
+
+  function clearColdStartTimer() {
+    if (coldStartTimer) {
+      clearTimeout(coldStartTimer);
+      coldStartTimer = null;
+    }
+    state.coldStartNotice = false;
+  }
 
   // References to mounted DOM containers
   var hostElement = null;
@@ -79,9 +110,11 @@
   function loadData() {
     state.loading = true;
     state.errorMessage = '';
+    clearColdStartTimer();
     render();
 
     if (getUseDummyData()) {
+      clearColdStartTimer();
       // Use offline fixtures matching contract
       var dummy = root.FormFlow.ui.dummy || {};
       state.scannedFields = (typeof root.FormFlow.scanForm === 'function')
@@ -91,10 +124,13 @@
         ? dummy.analyzeForm[state.language]
         : { fields: [], requiredDocuments: [] };
       state.profile = dummy.profile || {};
+      state.errorMessage = '';
       state.loading = false;
       render();
       return;
     }
+
+    startColdStartTimer();
 
     // Live mode: Scan DOM and request analysis from backend proxy via background worker
     var fields = (typeof root.FormFlow.scanForm === 'function')
@@ -102,11 +138,12 @@
       : [];
     state.scannedFields = fields;
 
-    // Fetch stored profile from background worker
+    // Fetch stored profile from background worker and re-render on arrival (Task 8: Live-mode race fix)
     if (typeof root.FormFlow.getProfile === 'function') {
       root.FormFlow.getProfile().then(function (res) {
         if (res && res.success && res.profile) {
           state.profile = res.profile;
+          render();
         }
       });
     }
@@ -118,8 +155,10 @@
         pageTitle: document.title || 'Scholarship Application Form',
         fields: fields
       }).then(function (res) {
+        clearColdStartTimer();
         state.loading = false;
         if (res && res.success && res.data) {
+          state.errorMessage = '';
           state.analysis = res.data;
         } else {
           var errMsg = (res && res.error && res.error.message)
@@ -129,11 +168,13 @@
         }
         render();
       }).catch(function () {
+        clearColdStartTimer();
         state.loading = false;
         state.errorMessage = 'Network error while contacting form analysis service.';
         render();
       });
     } else {
+      clearColdStartTimer();
       state.loading = false;
       state.errorMessage = 'FormFlow content bridge is not initialized.';
       render();
@@ -148,18 +189,24 @@
     if (state.language === newLang) return;
     state.language = newLang;
     state.loading = true;
+    state.errorMessage = '';
     state.statusMessage = '';
+    clearColdStartTimer();
     render();
 
     if (getUseDummyData()) {
+      clearColdStartTimer();
       var dummy = root.FormFlow.ui.dummy || {};
       if (dummy.analyzeForm && dummy.analyzeForm[newLang]) {
         state.analysis = dummy.analyzeForm[newLang];
+        state.errorMessage = '';
       }
       state.loading = false;
       render();
       return;
     }
+
+    startColdStartTimer();
 
     // Live backend re-analysis in the selected language
     if (typeof root.FormFlow.sendToBackground === 'function') {
@@ -168,8 +215,10 @@
         pageTitle: document.title || 'Scholarship Application Form',
         fields: state.scannedFields
       }).then(function (res) {
+        clearColdStartTimer();
         state.loading = false;
         if (res && res.success && res.data) {
+          state.errorMessage = '';
           state.analysis = res.data;
         } else {
           state.errorMessage = (res && res.error && res.error.message)
@@ -178,6 +227,7 @@
         }
         render();
       }).catch(function () {
+        clearColdStartTimer();
         state.loading = false;
         state.errorMessage = 'Failed to refresh translations.';
         render();
@@ -313,10 +363,21 @@
       return el('div', 'No form fields detected.', { class: 'ff-empty' });
     }
 
+    // Build label map from scannedFields: id to label (Task 2)
+    var labelMap = {};
+    if (Array.isArray(state.scannedFields)) {
+      state.scannedFields.forEach(function (sf) {
+        if (sf && sf.id && sf.label) {
+          labelMap[sf.id] = sf.label;
+        }
+      });
+    }
+
     var container = el('div', null, { class: 'ff-field-list' });
 
     fields.forEach(function (field) {
       var isExpanded = (state.selectedFieldId === field.id);
+      var displayLabel = labelMap[field.id] || field.label || field.id;
       var explanationText = '';
       if (state.language !== 'en' && field.explanationLocal) {
         explanationText = field.explanationLocal;
@@ -333,7 +394,7 @@
       }
 
       var header = el('div', null, { class: 'ff-card-header' }, [
-        el('span', field.id, { class: 'ff-field-title' }),
+        el('span', displayLabel, { class: 'ff-field-title' }),
         el('span', isExpanded ? '▲' : '▼', { class: 'ff-expand-icon' })
       ]);
 
@@ -426,10 +487,15 @@
       render();
     });
 
+    var titleChildren = [
+      el('span', '✨ FormFlow', { class: 'ff-brand' })
+    ];
+    if (getUseDummyData()) {
+      titleChildren.push(el('span', 'Demo data', { class: 'ff-chip ff-chip-amber' }));
+    }
+
     var header = el('div', null, { class: 'ff-header' }, [
-      el('div', null, { class: 'ff-title' }, [
-        el('span', '✨ FormFlow', { class: 'ff-brand' })
-      ]),
+      el('div', null, { class: 'ff-title' }, titleChildren),
       el('div', null, { class: 'ff-controls' }, [
         el('div', null, { class: 'ff-lang-group' }, langButtons),
         clearBtn,
@@ -504,9 +570,24 @@
     }
 
     if (state.loading) {
-      body.appendChild(el('div', 'Loading form guidance...', { class: 'ff-loading' }));
+      var loadingText = state.coldStartNotice
+        ? 'Waking up the server, this can take up to a minute'
+        : 'Loading form guidance...';
+      body.appendChild(el('div', loadingText, { class: 'ff-loading' }));
     } else if (state.errorMessage) {
-      body.appendChild(el('div', state.errorMessage, { class: 'ff-empty' }));
+      var retryBtn = el('button', 'Retry', {
+        class: 'ff-btn ff-btn-primary ff-retry-btn',
+        type: 'button',
+        'aria-label': 'Retry loading form guidance'
+      });
+      retryBtn.addEventListener('click', function () {
+        loadData();
+      });
+      var errBox = el('div', null, { class: 'ff-error-box' }, [
+        el('div', state.errorMessage, { class: 'ff-error-text' }),
+        retryBtn
+      ]);
+      body.appendChild(errBox);
     } else {
       if (state.activeTab === 'checklist') {
         body.appendChild(buildChecklistView());
