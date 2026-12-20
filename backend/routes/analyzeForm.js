@@ -131,6 +131,29 @@ const RESPONSE_SCHEMA = {
 };
 
 /**
+ * Creates an Error tagged with a safe logging stage and sanitized detail.
+ */
+function createAnalysisError(stage, detail) {
+  const err = new Error(stage);
+  err.analysisStage = stage;
+  err.analysisDetail = detail || '';
+  return err;
+}
+
+/**
+ * Sanitizes a Gemini error message for one-line server logging:
+ * strips control characters, redacts the API key if echoed, and truncates to 200 chars.
+ */
+function sanitizeLogMessage(text) {
+  if (typeof text !== 'string') return '';
+  let cleaned = text.replace(/[\x00-\x1F\x7F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (config.geminiApiKey) {
+    cleaned = cleaned.split(config.geminiApiKey).join('[REDACTED]');
+  }
+  return cleaned.slice(0, 200);
+}
+
+/**
  * Default Gemini REST API caller using plain fetch and x-goog-api-key header.
  * Never logs or throws URLs, headers, or the API key.
  */
@@ -169,18 +192,39 @@ async function defaultCallGemini(input) {
     });
   } catch (err) {
     clearTimeout(timer);
-    throw new Error(err && err.name === 'AbortError' ? 'Gemini request timed out' : 'Gemini network request failed');
+    if (err && err.name === 'AbortError') {
+      throw createAnalysisError('timeout', 'request_aborted');
+    }
+    throw createAnalysisError('network', err && err.code ? `code=${String(err.code)}` : 'fetch_failed');
   }
   clearTimeout(timer);
 
   if (!response.ok) {
-    throw new Error(`Gemini upstream returned status ${response.status}`);
+    let geminiMsg = '';
+    try {
+      const errJson = await response.json();
+      if (errJson && errJson.error && typeof errJson.error.message === 'string') {
+        geminiMsg = sanitizeLogMessage(errJson.error.message);
+      }
+    } catch (_) {
+      // Ignore unparseable error body
+    }
+    throw createAnalysisError(
+      'http_error',
+      `status=${response.status}${geminiMsg ? ` message="${geminiMsg}"` : ''}`
+    );
   }
 
-  const json = await response.json();
+  let json;
+  try {
+    json = await response.json();
+  } catch (_) {
+    throw createAnalysisError('invalid_json', 'response_body');
+  }
+
   const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText || typeof rawText !== 'string') {
-    throw new Error('Gemini response missing candidate text');
+    throw createAnalysisError('missing_candidate_text', 'empty_candidate');
   }
 
   let cleaned = rawText.trim();
@@ -190,7 +234,11 @@ async function defaultCallGemini(input) {
     cleaned = cleaned.replace(/^```\s*/, '').replace(/\s*```$/, '');
   }
 
-  return JSON.parse(cleaned);
+  try {
+    return JSON.parse(cleaned);
+  } catch (_) {
+    throw createAnalysisError('invalid_json', 'candidate_text');
+  }
 }
 
 let activeCallGemini = defaultCallGemini;
@@ -207,7 +255,15 @@ router.resetCallGemini = function resetCallGemini() {
  * Validates Gemini output with Zod and enforces all contract & security invariants.
  */
 function validateAndSanitizeOutput(rawOutput, requestedFields, lang) {
-  const parsed = GeminiOutputSchema.parse(rawOutput);
+  const parsedResult = GeminiOutputSchema.safeParse(rawOutput);
+  if (!parsedResult.success) {
+    const paths = parsedResult.error.issues
+      .map((issue) => (Array.isArray(issue.path) && issue.path.length > 0 ? issue.path.join('.') : '<root>'))
+      .slice(0, 10)
+      .join(',');
+    throw createAnalysisError('schema_validation', `paths=[${paths}]`);
+  }
+  const parsed = parsedResult.data;
 
   const requestedMap = new Map();
   for (const field of requestedFields) {
@@ -260,7 +316,7 @@ function validateAndSanitizeOutput(rawOutput, requestedFields, lang) {
   }
 
   if (requestedFields.length > 0 && fields.length === 0) {
-    throw new Error('No valid analyzed fields returned');
+    throw createAnalysisError('schema_validation', 'paths=[fields] reason=no_valid_fields');
   }
 
   return { fields, requiredDocuments };
@@ -316,7 +372,9 @@ router.post('/analyze-form', async (req, res) => {
     const sanitizedResponse = validateAndSanitizeOutput(rawOutput, sanitizedFields, lang);
     return res.status(200).json(sanitizedResponse);
   } catch (err) {
-    console.error('Form analysis failed:', err && err.name ? err.name : 'Error');
+    const stage = (err && err.analysisStage) ? err.analysisStage : 'gemini_call';
+    const detail = (err && err.analysisDetail) ? ` ${err.analysisDetail}` : '';
+    console.error(`[analyze-form] failed stage=${stage}${detail}`);
     return res.status(503).json({
       success: false,
       error: {
