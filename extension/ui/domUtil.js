@@ -33,7 +33,9 @@
     'value': true,
     'checked': true,
     'disabled': true,
-    'for': true
+    'for': true,
+    'alt': true,
+    'download': true
   };
 
   /**
@@ -71,7 +73,35 @@
 
     // Allow href ONLY when it starts with https:
     if (lowerName === 'href') {
-      return typeof value === 'string' && value.toLowerCase().indexOf('https:') === 0;
+      return typeof value === 'string' && value.trim().toLowerCase().indexOf('https:') === 0;
+    }
+
+    // Allow src ONLY for safe local/image schemes (blob:, data:image/, chrome-extension://, https:)
+    if (lowerName === 'src') {
+      if (typeof value !== 'string') return false;
+      var trimmedSrc = value.trim().toLowerCase();
+      return (
+        trimmedSrc.indexOf('blob:') === 0 ||
+        trimmedSrc.indexOf('data:image/') === 0 ||
+        trimmedSrc.indexOf('chrome-extension://') === 0 ||
+        trimmedSrc.indexOf('https:') === 0
+      );
+    }
+
+    // Allow inline style ONLY if free of CSS injection vectors (url(), expression(), javascript:, @import, <)
+    if (lowerName === 'style') {
+      if (typeof value !== 'string') return false;
+      var lowerStyle = value.toLowerCase();
+      if (
+        lowerStyle.indexOf('url(') !== -1 ||
+        lowerStyle.indexOf('expression(') !== -1 ||
+        lowerStyle.indexOf('javascript:') !== -1 ||
+        lowerStyle.indexOf('@import') !== -1 ||
+        lowerStyle.indexOf('<') !== -1
+      ) {
+        return false;
+      }
+      return true;
     }
 
     // All other attributes are rejected

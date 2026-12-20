@@ -343,8 +343,9 @@ async function callGeminiVision(docType, mimeType, buffer) {
 
   const systemPrompt = buildSystemInstruction(docType);
   const base64Data = buffer.toString('base64');
+  const model = (process.env.GEMINI_MODEL && process.env.GEMINI_MODEL.trim()) || 'gemini-1.5-flash';
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
 
   const payload = {
     contents: [
