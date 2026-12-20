@@ -6,7 +6,7 @@
 ## 2. How it works technically
 Defines 5 core environment variables:
 - `GEMINI_API_KEY`: Secret API key for Google Gemini API. Left blank in the template.
-- `GEMINI_MODEL`: Specifies the target Gemini model version (default: `gemini-1.5-flash`).
+- `GEMINI_MODEL`: Required at startup. Set `GEMINI_MODEL` to a current model from Google AI Studio that supports JSON output with a response schema.
 - `ALLOWED_ORIGIN`: Chrome extension origin format (`chrome-extension://<extension-id>`).
 - `PORT`: Network port for the Express HTTP server (default: `5000`).
 - `RATE_LIMIT_PER_MIN`: Maximum permissible requests per client IP per minute window (default: `30`).

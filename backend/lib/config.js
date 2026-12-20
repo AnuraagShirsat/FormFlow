@@ -22,18 +22,25 @@ if (fs.existsSync(localEnvPath)) {
 }
 
 const geminiApiKey = process.env.GEMINI_API_KEY;
+const geminiModel = process.env.GEMINI_MODEL;
 
-// Fail fast at startup if GEMINI_API_KEY is missing
+// Fail fast at startup if GEMINI_API_KEY or GEMINI_MODEL is missing
 if (!geminiApiKey || geminiApiKey.trim() === '') {
   console.error('FATAL CONFIGURATION ERROR: GEMINI_API_KEY is required but not set.');
   console.error('Please configure GEMINI_API_KEY in your environment or backend/.env file.');
   process.exit(1);
 }
 
+if (!geminiModel || geminiModel.trim() === '') {
+  console.error('FATAL CONFIGURATION ERROR: GEMINI_MODEL is required but not set.');
+  console.error('Please configure GEMINI_MODEL in your environment or backend/.env file.');
+  process.exit(1);
+}
+
 const config = {
   // Never expose or print raw key in logs
   geminiApiKey: geminiApiKey.trim(),
-  geminiModel: (process.env.GEMINI_MODEL && process.env.GEMINI_MODEL.trim()) || 'gemini-1.5-flash',
+  geminiModel: geminiModel.trim(),
   allowedOrigin: (process.env.ALLOWED_ORIGIN && process.env.ALLOWED_ORIGIN.trim()) || '',
   port: parseInt(process.env.PORT || '5000', 10),
   rateLimitPerMin: parseInt(process.env.RATE_LIMIT_PER_MIN || '30', 10),

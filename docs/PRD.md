@@ -13,7 +13,7 @@
    - May be more comfortable reading field guidance in **Kannada (`kn`)** or **Hindi (`hi`)** alongside **English (`en`)**.
    - Requires full control over personal data (local-only storage, clear-data button, explicit review before filling, never auto-submitting).
 2. **Developer / Evaluator (Secondary User):**
-   - Tests FormFlow against `mock-form/index.html` and `fixtures/` (including `fixtures/security/` adversarial payloads) in either offline dummy mode (`USE_DUMMY_DATA = true`) or live proxy mode (`USE_DUMMY_DATA = false`).
+   - Tests FormFlow against `mock-form/index.html` and `fixtures/` (including `fixtures/security/` adversarial payloads) against the live proxy.
 
 *Explicitly Absent Personas:* There are **no** administrators, reviewers, or multi-tenant workspace owners.
 
@@ -54,7 +54,7 @@
 ### Non-Functional Requirements
 - **NFR-1 (Privacy):** Zero remote database, zero user login, zero server-side PII/document persistence.
 - **NFR-2 (Security):** Closed Shadow DOM (`mode: 'closed'`), `textContent`-only DOM construction (`domUtil.js`), magic-byte file validation, prompt-injection-hardened Gemini Vision system instructions, `ALLOWED_ORIGIN` enforcement, and `secret-scan.js` CI/pre-push check.
-- **NFR-3 (Resilience):** 30-second proxy timeout (`REQUEST_TIMEOUT_MS`), graceful offline dummy mode (`USE_DUMMY_DATA`), and no build-step dependencies for the extension.
+- **NFR-3 (Resilience):** 60-second proxy timeout (`REQUEST_TIMEOUT_MS`), honest error/empty states on proxy failure, and no build-step dependencies for the extension.
 
 ---
 

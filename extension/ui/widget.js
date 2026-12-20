@@ -14,14 +14,6 @@
  * - Never logs PII to the browser console.
  */
 
-// Offline demonstration toggle:
-// true (default): Uses offline fixtures from window.FormFlow.ui.dummy so demo flows work without a running backend.
-// false: Sends ANALYZE_FORM / EXTRACT_DOCUMENT messages to background service worker and local Node proxy.
-// Can also be overridden before mount via window.FormFlow.USE_DUMMY_DATA = false.
-var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof window.FormFlow.USE_DUMMY_DATA === 'boolean')
-  ? window.FormFlow.USE_DUMMY_DATA
-  : true;
-
 (function (root) {
   'use strict';
 
@@ -32,29 +24,24 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
 
   // Ensure FormFlow namespace exists
   root.FormFlow = root.FormFlow || {};
+  root.FormFlow.ui = root.FormFlow.ui || {};
   root.FormFlow.__widgetLoaded = true;
 
-  // Offline demonstration toggle:
-  // Reads CONFIG.USE_DUMMY_DATA if available, defaults to false if CONFIG is missing
-  var USE_DUMMY_DATA = (function () {
-    if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
-      return CONFIG.USE_DUMMY_DATA;
-    }
-    if (root.CONFIG && typeof root.CONFIG.USE_DUMMY_DATA === 'boolean') {
-      return root.CONFIG.USE_DUMMY_DATA;
-    }
-    return false;
-  })();
-
-  var getUseDummyData = function () {
-    if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
-      return CONFIG.USE_DUMMY_DATA;
-    }
-    if (root.CONFIG && typeof root.CONFIG.USE_DUMMY_DATA === 'boolean') {
-      return root.CONFIG.USE_DUMMY_DATA;
-    }
-    return USE_DUMMY_DATA;
-  };
+  /**
+   * Returns true if the scanned fields include at least one file, photo, or signature field.
+   * @param {Array} scannedFields
+   * @returns {boolean}
+   */
+  function hasPhotoOrFileField(scannedFields) {
+    if (!Array.isArray(scannedFields)) return false;
+    return scannedFields.some(function (f) {
+      if (!f || typeof f !== 'object') return false;
+      if (String(f.type || '').toLowerCase() === 'file') return true;
+      var combined = [f.id, f.label, f.hint].filter(Boolean).join(' ').toLowerCase();
+      return /\b(photo|photograph|passport\s*photo|signature|sign)\b/.test(combined);
+    });
+  }
+  root.FormFlow.ui.hasPhotoOrFileField = hasPhotoOrFileField;
 
   // DOM creation helper reference
   var el = (root.FormFlow.ui && root.FormFlow.ui.el) ? root.FormFlow.ui.el : function (tag, text, attrs, children) {
@@ -141,30 +128,13 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   }
 
   /**
-   * Loads analysis and profile data either from offline dummy fixtures or live backend proxy.
+   * Loads analysis and profile data from the live backend proxy.
    */
   function loadData() {
     state.loading = true;
     state.errorMessage = '';
     clearColdStartTimer();
     render();
-
-    if (getUseDummyData()) {
-      clearColdStartTimer();
-      // Use offline fixtures matching contract
-      var dummy = root.FormFlow.ui.dummy || {};
-      state.scannedFields = (typeof root.FormFlow.scanForm === 'function')
-        ? root.FormFlow.scanForm()
-        : [];
-      state.analysis = (dummy.analyzeForm && dummy.analyzeForm[state.language])
-        ? dummy.analyzeForm[state.language]
-        : { fields: [], requiredDocuments: [] };
-      state.profile = dummy.profile || {};
-      state.errorMessage = '';
-      state.loading = false;
-      render();
-      return;
-    }
 
     startColdStartTimer();
 
@@ -230,18 +200,6 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     clearColdStartTimer();
     render();
 
-    if (getUseDummyData()) {
-      clearColdStartTimer();
-      var dummy = root.FormFlow.ui.dummy || {};
-      if (dummy.analyzeForm && dummy.analyzeForm[newLang]) {
-        state.analysis = dummy.analyzeForm[newLang];
-        state.errorMessage = '';
-      }
-      state.loading = false;
-      render();
-      return;
-    }
-
     startColdStartTimer();
 
     // Live backend re-analysis in the selected language
@@ -299,9 +257,11 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       { id: 'checklist', label: 'Checklist' },
       { id: 'fields', label: 'Fields' },
       { id: 'upload', label: 'Upload' },
-      { id: 'review', label: 'Review' },
-      { id: 'photo', label: 'Photo' }
+      { id: 'review', label: 'Review' }
     ];
+    if (hasPhotoOrFileField(state.scannedFields)) {
+      tabs.push({ id: 'photo', label: 'Photo' });
+    }
 
     var tabButtons = [];
     var tabList = el('div', null, {
@@ -448,17 +408,27 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       var cardChildren = [header];
 
       if (isExpanded) {
-        var detailBody = el('div', null, { class: 'ff-card-body' }, [
-          el('div', explanationText, { class: 'ff-explanation' }),
-          el('div', null, { class: 'ff-detail-row' }, [
-            el('strong', 'Example: '),
-            el('span', field.example || 'N/A')
-          ]),
-          el('div', null, { class: 'ff-detail-row' }, [
-            el('strong', 'Source Document: '),
-            el('span', field.sourceDocument || field.document || 'General')
-          ])
-        ]);
+        var detailChildren = [
+          el('div', explanationText, { class: 'ff-explanation' })
+        ];
+        if (field.example && String(field.example).trim() !== '') {
+          detailChildren.push(
+            el('div', null, { class: 'ff-detail-row' }, [
+              el('strong', 'Example: '),
+              el('span', String(field.example))
+            ])
+          );
+        }
+        var docName = field.sourceDocument || field.document || '';
+        if (docName && String(docName).trim() !== '') {
+          detailChildren.push(
+            el('div', null, { class: 'ff-detail-row' }, [
+              el('strong', 'Source Document: '),
+              el('span', String(docName))
+            ])
+          );
+        }
+        var detailBody = el('div', null, { class: 'ff-card-body' }, detailChildren);
         cardChildren.push(detailBody);
       }
 
@@ -545,9 +515,6 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     var titleChildren = [
       el('span', '✨ FormFlow', { class: 'ff-brand' })
     ];
-    if (getUseDummyData()) {
-      titleChildren.push(el('span', 'Demo data', { class: 'ff-chip ff-chip-amber' }));
-    }
 
     var header = el('div', null, { class: 'ff-header' }, [
       el('div', null, { class: 'ff-title' }, titleChildren),
@@ -613,6 +580,10 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     panelContainer.classList.remove('ff-hidden');
     positionPanel();
 
+    if (state.activeTab === 'photo' && !hasPhotoOrFileField(state.scannedFields)) {
+      state.activeTab = 'checklist';
+    }
+
     // Header
     panelContainer.appendChild(buildHeader());
 
@@ -658,7 +629,9 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       } else if (state.activeTab === 'upload') {
         if (root.FormFlow.ui && typeof root.FormFlow.ui.renderUploadPanel === 'function') {
           root.FormFlow.ui.renderUploadPanel(body, {
-            useDummy: getUseDummyData(),
+            requiredDocuments: (state.analysis && Array.isArray(state.analysis.requiredDocuments))
+              ? state.analysis.requiredDocuments
+              : [],
             getProfile: function () {
               return state.profile;
             },
@@ -707,7 +680,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       } else if (state.activeTab === 'photo') {
         if (root.FormFlow.ui && typeof root.FormFlow.ui.renderFixerPanel === 'function') {
           root.FormFlow.ui.renderFixerPanel(body, {
-            useDummy: getUseDummyData()
+            scannedFields: state.scannedFields
           });
         }
       }
@@ -966,6 +939,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     module.exports = {
       mountWidget: mountWidget,
       dismissWidget: dismissWidget,
+      hasPhotoOrFileField: hasPhotoOrFileField,
       state: state
     };
   }

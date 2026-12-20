@@ -14,11 +14,6 @@ const CONFIG = {
   // Network request timeout limit in milliseconds (60 seconds for Render cold starts)
   REQUEST_TIMEOUT_MS: 60000,
 
-  // Offline demonstration toggle:
-  // true: Uses offline fixtures from window.FormFlow.ui.dummy
-  // false: Sends ANALYZE_FORM messages to background service worker and the FormFlow backend
-  USE_DUMMY_DATA: false,
-
   // Local storage keys (scoped to chrome.storage.local)
   STORAGE_KEYS: {
     PROFILE: 'formflow_profile_v1',

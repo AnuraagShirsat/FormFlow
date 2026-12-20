@@ -57,7 +57,7 @@ Defined in `.env.example` and loaded by `backend/lib/config.js`:
 | Variable | Required | Default | Behavior / Constraints |
 | :--- | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | **Yes** | *(none)* | `backend/lib/config.js` calls `process.exit(1)` at startup if missing/empty. Never logged or exposed to extension. |
-| `GEMINI_MODEL` | No | `gemini-1.5-flash` | Configured in `config.js` and read via `process.env.GEMINI_MODEL` in `extractDocument.js`. |
+| `GEMINI_MODEL` | Yes | *(none)* | Required in `config.js`; set `GEMINI_MODEL` to a current model from Google AI Studio that supports JSON output with a response schema. |
 | `ALLOWED_ORIGIN` | No (prod recommended) | `""` | Exact origin string, e.g. `chrome-extension://<extension-id>`. Empty string disables origin restriction. |
 | `PORT` | No | `5000` | Parsed as integer (`parseInt(..., 10)`). |
 | `RATE_LIMIT_PER_MIN` | No | `30` | Parsed as integer in `config.js` and enforced by `express-rate-limit` in `backend/server.js`. |

@@ -2,7 +2,7 @@
 
 Code-review date: 2026-11-24  
 Reviewer: Frontend engineer (UI owner)  
-Backend proxy assumed at `https://formflow-ef1p.onrender.com`. `USE_DUMMY_DATA = false`.
+Backend proxy assumed at `https://formflow-ef1p.onrender.com`.
 
 > [!NOTE]
 > "Works" means the full code path is traceable and correct from source alone.  
@@ -18,8 +18,8 @@ Backend proxy assumed at `https://formflow-ef1p.onrender.com`. `USE_DUMMY_DATA =
 | 2 | **Toolbar click shows widget** | ✓ | | | `chrome.action.onClicked` → `chrome.scripting.executeScript` injects candidate scripts quietly → sends `TOGGLE_WIDGET` → `content.js` calls `window.FormFlow.mountWidget()`. Closed ShadowRoot created once; pill toggled on repeat clicks. |
 | 3 | **Scan** | ✓ | | | `window.FormFlow.scanForm()` traverses the live DOM, open shadow roots, and same-origin iframes. Skips `password` and `hidden` inputs. Field cap: 100. Returns `{ fields, pageTitle }`. |
 | 4 | **Analyze — English** | | | ✓ | Code path: `sendToBackground('ANALYZE_FORM', { language:'en', … })` → background proxy → backend. Client-side wiring is correct. Result depends on a running backend. See Known Issues §1 for backend schema mismatch. |
-| 5 | **Analyze — Kannada (kn)** | | | ✓ | Same path as English with `language:'kn'`. `widget.js` selects the `kn` dummy-data locale when `USE_DUMMY_DATA = true`. |
-| 6 | **Analyze — Hindi (hi)** | | | ✓ | Same path as English with `language:'hi'`. `widget.js` selects the `hi` dummy-data locale when `USE_DUMMY_DATA = true`. |
+| 5 | **Analyze — Kannada (kn)** | | | ✓ | Same path as English with `language:'kn'` sent to `POST /analyze-form`. |
+| 6 | **Analyze — Hindi (hi)** | | | ✓ | Same path as English with `language:'hi'` sent to `POST /analyze-form`. |
 | 7 | **Checklist tab** | ✓ | | | Reads `state.analysis.requiredDocuments`; builds list via `domUtil.el()` with `textContent` only. No network call. Renders correctly from both dummy and live analysis response shapes. |
 | 8 | **Upload fake document** | | | ✓ | `checkUpload` pre-flight (magic bytes, 5 MB, MIME, `createImageBitmap` for images) is correct in code. Base64 encoding and `EXTRACT_DOCUMENT` dispatch are correct. Actual server-side extraction needs a live backend. |
 | 9 | **Review — green and red items** | ✓ | | | `createFillPlan(fields, profile)` → `renderReviewPanel`. Green chip when `confidence >= 0.5`. Red chip when `profileKey` is `null` or confidence is low; `reason` shown in plain text. `null` profileKey is handled safely (no crash). |
@@ -45,9 +45,9 @@ Backend proxy assumed at `https://formflow-ef1p.onrender.com`. `USE_DUMMY_DATA =
 
 **Impact:** `widget.js` has defensive parsing to handle both formats (added in Task 6), so the UI does not crash, but the backend is out of contract. Ivan must align the response with `/contracts/contract.json`.
 
-### 2. Live backend required when `USE_DUMMY_DATA = false`
+### 2. Live backend required
 
-`USE_DUMMY_DATA` is currently `false`. The Analyze and Extract Document flows require the Node proxy to be running at `https://formflow-ef1p.onrender.com`. When the proxy is unavailable the widget shows the error message from the `{ success: false, error }` envelope — no crash, but no data either. Developers testing offline should temporarily set `USE_DUMMY_DATA = true` in `widget.js`.
+The Analyze and Extract Document flows require the Node proxy to be running at `https://formflow-ef1p.onrender.com` (or local `BACKEND_BASE_URL`). When the proxy is unavailable the widget shows the error message from the `{ success: false, error }` envelope — no crash, but no fake data either.
 
 ### 3. `GET_SPECS` only accessible from the background service worker
 
