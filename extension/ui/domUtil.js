@@ -188,14 +188,91 @@
     return element;
   }
 
+  /**
+   * Returns the scrollTop to persist from a body element, preserving the prior
+   * saved value when the body is missing or not a real content body (e.g. loading/error).
+   * @param {number} prevSaved Previously saved scrollTop.
+   * @param {{ scrollTop?: number }|null} bodyEl Current .ff-body element.
+   * @param {boolean} isContentBody True when bodyEl holds normal tab content.
+   * @returns {number}
+   */
+  function getNextSavedScrollTop(prevSaved, bodyEl, isContentBody) {
+    var fallback = (typeof prevSaved === 'number' && isFinite(prevSaved) && prevSaved > 0) ? prevSaved : 0;
+    if (!isContentBody || !bodyEl || typeof bodyEl.scrollTop !== 'number' || !isFinite(bodyEl.scrollTop)) {
+      return fallback;
+    }
+    return Math.max(0, bodyEl.scrollTop);
+  }
+
+  /**
+   * Computes the scrollTop to apply to a newly rendered .ff-body element.
+   * @param {number} savedScrollTop Last known scrollTop for savedTab.
+   * @param {string|null} savedTab Tab id that savedScrollTop belongs to.
+   * @param {string} activeTab Currently active tab id.
+   * @param {number} maxScroll Maximum scrollable offset (scrollHeight - clientHeight).
+   * @param {boolean} isContentBody True when the new body holds normal tab content.
+   * @returns {number}
+   */
+  function computeRestoredScrollTop(savedScrollTop, savedTab, activeTab, maxScroll, isContentBody) {
+    if (!isContentBody || !savedTab || savedTab !== activeTab) {
+      return 0;
+    }
+    if (typeof savedScrollTop !== 'number' || !isFinite(savedScrollTop) || savedScrollTop <= 0) {
+      return 0;
+    }
+    var clampedMax = (typeof maxScroll === 'number' && isFinite(maxScroll) && maxScroll > 0) ? maxScroll : 0;
+    return Math.min(savedScrollTop, clampedMax);
+  }
+
+  /**
+   * Computes the minimum scrollTop adjustment needed so an expanded card is
+   * fully visible within the .ff-body viewport ("nearest" behavior).
+   * If the card is taller than the viewport, aligns the card's top to the viewport top.
+   * @param {number} currentScrollTop Current .ff-body.scrollTop.
+   * @param {number} viewportHeight Visible height of .ff-body (clientHeight).
+   * @param {number} cardTop Card top offset relative to .ff-body content origin.
+   * @param {number} cardHeight Rendered height of the expanded card.
+   * @returns {number}
+   */
+  function computeRevealCardScrollTop(currentScrollTop, viewportHeight, cardTop, cardHeight) {
+    var scroll = (typeof currentScrollTop === 'number' && isFinite(currentScrollTop) && currentScrollTop > 0)
+      ? currentScrollTop
+      : 0;
+    if (
+      typeof viewportHeight !== 'number' || !isFinite(viewportHeight) || viewportHeight <= 0 ||
+      typeof cardTop !== 'number' || !isFinite(cardTop) ||
+      typeof cardHeight !== 'number' || !isFinite(cardHeight) || cardHeight < 0
+    ) {
+      return scroll;
+    }
+
+    if (cardHeight >= viewportHeight || cardTop < scroll) {
+      return Math.max(0, cardTop);
+    }
+
+    var cardBottom = cardTop + cardHeight;
+    var viewportBottom = scroll + viewportHeight;
+    if (cardBottom > viewportBottom) {
+      return Math.max(0, cardBottom - viewportHeight);
+    }
+
+    return scroll;
+  }
+
   // Expose to window.FormFlow.ui
   root.FormFlow.ui.el = el;
+  root.FormFlow.ui.getNextSavedScrollTop = getNextSavedScrollTop;
+  root.FormFlow.ui.computeRestoredScrollTop = computeRestoredScrollTop;
+  root.FormFlow.ui.computeRevealCardScrollTop = computeRevealCardScrollTop;
 
   // Support CommonJS testing environments
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       el: el,
-      isAttributeAllowed: isAttributeAllowed
+      isAttributeAllowed: isAttributeAllowed,
+      getNextSavedScrollTop: getNextSavedScrollTop,
+      computeRestoredScrollTop: computeRestoredScrollTop,
+      computeRevealCardScrollTop: computeRevealCardScrollTop
     };
   }
 })(typeof self !== 'undefined' ? self : this);

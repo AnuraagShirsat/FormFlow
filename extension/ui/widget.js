@@ -112,6 +112,34 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   var pillButton = null;
   var pillBadge = null;
 
+  // Scroll preservation state across re-renders
+  var currentBodyEl = null;
+  var currentBodyIsContent = false;
+  var savedScrollTop = 0;
+  var savedScrollTab = state.activeTab;
+  var pendingRevealExpandedCard = false;
+
+  function getNextSavedScrollTop(prevSaved, bodyEl, isContentBody) {
+    if (root.FormFlow.ui && typeof root.FormFlow.ui.getNextSavedScrollTop === 'function') {
+      return root.FormFlow.ui.getNextSavedScrollTop(prevSaved, bodyEl, isContentBody);
+    }
+    return isContentBody && bodyEl && typeof bodyEl.scrollTop === 'number' ? Math.max(0, bodyEl.scrollTop) : prevSaved;
+  }
+
+  function computeRestoredScrollTop(scrollVal, savedTab, activeTab, maxScroll, isContentBody) {
+    if (root.FormFlow.ui && typeof root.FormFlow.ui.computeRestoredScrollTop === 'function') {
+      return root.FormFlow.ui.computeRestoredScrollTop(scrollVal, savedTab, activeTab, maxScroll, isContentBody);
+    }
+    return (isContentBody && savedTab === activeTab) ? Math.min(Math.max(0, scrollVal), Math.max(0, maxScroll)) : 0;
+  }
+
+  function computeRevealCardScrollTop(currentScroll, viewportHeight, cardTop, cardHeight) {
+    if (root.FormFlow.ui && typeof root.FormFlow.ui.computeRevealCardScrollTop === 'function') {
+      return root.FormFlow.ui.computeRevealCardScrollTop(currentScroll, viewportHeight, cardTop, cardHeight);
+    }
+    return currentScroll;
+  }
+
   /**
    * Loads analysis and profile data either from offline dummy fixtures or live backend proxy.
    */
@@ -294,7 +322,12 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       });
 
       btn.addEventListener('click', function () {
-        state.activeTab = t.id;
+        if (state.activeTab !== t.id) {
+          state.activeTab = t.id;
+          savedScrollTop = 0;
+          savedScrollTab = t.id;
+          pendingRevealExpandedCard = false;
+        }
         state.statusMessage = '';
         render();
         btn.focus();
@@ -315,10 +348,16 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
 
         if (targetIndex !== -1) {
           evt.preventDefault();
-          state.activeTab = tabs[targetIndex].id;
+          var nextTabId = tabs[targetIndex].id;
+          if (state.activeTab !== nextTabId) {
+            state.activeTab = nextTabId;
+            savedScrollTop = 0;
+            savedScrollTab = nextTabId;
+            pendingRevealExpandedCard = false;
+          }
           state.statusMessage = '';
           render();
-          var nextBtn = shadowRoot.getElementById('ff-tab-' + tabs[targetIndex].id);
+          var nextBtn = shadowRoot.getElementById('ff-tab-' + nextTabId);
           if (nextBtn) nextBtn.focus();
         }
       });
@@ -423,22 +462,30 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         cardChildren.push(detailBody);
       }
 
-      var card = el('div', null, {
+      var cardAttrs = {
         class: 'ff-card',
         role: 'button',
         tabindex: '0',
         'aria-expanded': isExpanded ? 'true' : 'false'
-      }, cardChildren);
+      };
+      if (isExpanded) {
+        cardAttrs['data-ff-expanded-card'] = 'true';
+      }
+      var card = el('div', null, cardAttrs, cardChildren);
 
       card.addEventListener('click', function () {
-        state.selectedFieldId = isExpanded ? null : field.id;
+        var willExpand = !isExpanded;
+        state.selectedFieldId = willExpand ? field.id : null;
+        pendingRevealExpandedCard = willExpand;
         render();
       });
 
       card.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          state.selectedFieldId = isExpanded ? null : field.id;
+          var willExpand = !isExpanded;
+          state.selectedFieldId = willExpand ? field.id : null;
+          pendingRevealExpandedCard = willExpand;
           render();
         }
       });
@@ -540,6 +587,11 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   function render() {
     if (!shadowRoot) return;
 
+    // Capture last known scroll position only from a real content body of the same tab
+    if (currentBodyEl && currentBodyIsContent && savedScrollTab === state.activeTab) {
+      savedScrollTop = getNextSavedScrollTop(savedScrollTop, currentBodyEl, currentBodyIsContent);
+    }
+
     // 1. Update Floating Pill
     var fieldCount = (state.analysis && state.analysis.fields) ? state.analysis.fields.length : 0;
     if (pillBadge) {
@@ -550,6 +602,8 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     while (panelContainer.firstChild) {
       panelContainer.removeChild(panelContainer.firstChild);
     }
+    currentBodyEl = null;
+    currentBodyIsContent = false;
 
     // Manage visibility
     if (!state.isOpen) {
@@ -660,6 +714,51 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     }
 
     panelContainer.appendChild(body);
+
+    var isContentBody = !state.loading && !state.errorMessage;
+    currentBodyEl = body;
+    currentBodyIsContent = isContentBody;
+
+    if (isContentBody) {
+      body.addEventListener('scroll', function () {
+        savedScrollTop = body.scrollTop;
+        savedScrollTab = state.activeTab;
+      }, { passive: true });
+
+      var maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+      var restoredScrollTop = computeRestoredScrollTop(
+        savedScrollTop,
+        savedScrollTab,
+        state.activeTab,
+        maxScroll,
+        isContentBody
+      );
+      body.scrollTop = restoredScrollTop;
+      savedScrollTop = restoredScrollTop;
+      savedScrollTab = state.activeTab;
+
+      if (pendingRevealExpandedCard) {
+        pendingRevealExpandedCard = false;
+        if (state.activeTab === 'fields' && state.selectedFieldId) {
+          var expandedCard = body.querySelector('[data-ff-expanded-card="true"]');
+          if (expandedCard) {
+            var bodyRect = body.getBoundingClientRect();
+            var cardRect = expandedCard.getBoundingClientRect();
+            var cardTop = (cardRect.top - bodyRect.top) + body.scrollTop;
+            var revealedScrollTop = computeRevealCardScrollTop(
+              body.scrollTop,
+              body.clientHeight,
+              cardTop,
+              cardRect.height
+            );
+            body.scrollTop = revealedScrollTop;
+            savedScrollTop = body.scrollTop;
+          }
+        }
+      }
+    } else {
+      pendingRevealExpandedCard = false;
+    }
   }
 
   /**
@@ -736,6 +835,10 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     state.isOpen = false;
     state.loading = false;
     clearColdStartTimer();
+    currentBodyEl = null;
+    currentBodyIsContent = false;
+    savedScrollTop = 0;
+    pendingRevealExpandedCard = false;
     if (hostElement) {
       hostElement.remove();
     }
