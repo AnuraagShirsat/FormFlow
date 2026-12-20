@@ -2,7 +2,7 @@
 
 Code-review date: 2026-11-24  
 Reviewer: Frontend engineer (UI owner)  
-Backend proxy assumed at `localhost:5000`. `USE_DUMMY_DATA = false`.
+Backend proxy assumed at `https://formflow-ef1p.onrender.com`. `USE_DUMMY_DATA = false`.
 
 > [!NOTE]
 > "Works" means the full code path is traceable and correct from source alone.  
@@ -47,7 +47,7 @@ Backend proxy assumed at `localhost:5000`. `USE_DUMMY_DATA = false`.
 
 ### 2. Live backend required when `USE_DUMMY_DATA = false`
 
-`USE_DUMMY_DATA` is currently `false`. The Analyze and Extract Document flows require the Node proxy to be running at `localhost:5000`. When the proxy is unavailable the widget shows the error message from the `{ success: false, error }` envelope — no crash, but no data either. Developers testing offline should temporarily set `USE_DUMMY_DATA = true` in `widget.js`.
+`USE_DUMMY_DATA` is currently `false`. The Analyze and Extract Document flows require the Node proxy to be running at `https://formflow-ef1p.onrender.com`. When the proxy is unavailable the widget shows the error message from the `{ success: false, error }` envelope — no crash, but no data either. Developers testing offline should temporarily set `USE_DUMMY_DATA = true` in `widget.js`.
 
 ### 3. `GET_SPECS` only accessible from the background service worker
 

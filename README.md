@@ -43,9 +43,29 @@ Operating directly on application portals via an isolated Shadow DOM floating wi
 
 ---
 
-## How to Run the Backend Proxy
+## Deploying the backend
 
-The extension communicates with a local Node.js proxy server that securely stores the Gemini API key.
+The extension talks to the hosted backend at `https://formflow-ef1p.onrender.com` by default (`extension/core/config.js`). To deploy your own instance on Render:
+
+1. Create a new **Web Service** in the Render dashboard from [`render.yaml`](render.yaml).
+2. In the Render dashboard environment settings, set:
+   - `GEMINI_API_KEY`: your Google Gemini API key
+   - `ALLOWED_ORIGIN`: `chrome-extension://<EXTENSION_ID>` (must match your loaded extension's ID in `chrome://extensions` **exactly**)
+   - `GEMINI_MODEL` *(optional)*: e.g. `gemini-1.5-flash`
+3. Deploy and verify the health endpoint returns `{"ok":true}`:
+   ```bash
+   curl https://<RENDER_URL>/health
+   ```
+
+> **Production Notes:**
+> - With `NODE_ENV=production`, the backend rejects any request without an `Origin` header (except `GET /health`), and `ALLOWED_ORIGIN` must match `chrome-extension://<EXTENSION_ID>` exactly.
+> - **Free-tier cold start:** On Render's free tier, the first request after inactivity can take 30–60 seconds while the service wakes up.
+
+---
+
+## Local development (optional)
+
+If you prefer to run the backend proxy locally instead of using the hosted service:
 
 1. Navigate to the backend directory:
    ```bash

@@ -9,7 +9,7 @@ The `manifest.json` file configures FormFlow as a Chrome Manifest V3 (MV3) exten
 - **Manifest Version 3:** Built strictly according to modern Chromium Manifest V3 specifications.
 - **On-Demand Injection (`activeTab` + `scripting`):** Instead of requesting intrusive `<all_urls>` content script matches, FormFlow uses `activeTab` combined with `chrome.scripting`. Scripts execute solely in response to explicit student invocation.
 - **Service Worker Declaration:** Registers `core/background.js` as an event-driven background service worker that activates on events and idles to conserve system memory.
-- **Scoped Host Permissions:** Requests network host permissions strictly for the backend proxy (`https://formflow-backend.example.com/*` in production and `http://localhost:5000/*` in local hackathon development). No external third-party origins or Google Gemini endpoints are contacted from the browser.
+- **Scoped Host Permissions:** Requests network host permissions strictly for the backend proxy (`https://formflow-ef1p.onrender.com`). No external third-party origins or Google Gemini endpoints are contacted from the browser.
 - **Strict Content Security Policy:** Defines `"script-src 'self'; object-src 'self'"` to prohibit inline JavaScript, remote script loading, and `eval()` execution.
 
 ---
@@ -28,7 +28,7 @@ The `manifest.json` file configures FormFlow as a Chrome Manifest V3 (MV3) exten
 ---
 
 ## 4. What to Know Before the Judges
-- **Production Host Placeholder:** Note that `https://formflow-backend.example.com/*` is the production host placeholder, while `http://localhost:5000/*` enables seamless local demonstration.
+- **Hosted Backend Origin:** `host_permissions` is scoped strictly to `https://formflow-ef1p.onrender.com`.
 - **Zero Inline Handlers:** MV3 enforces strict CSP; no inline scripts or eval patterns are used anywhere in the extension.
 - **Clean Chrome Web Store Compatibility:** The minimal permission footprint aligns with Google's highest security and privacy audit standards.
 

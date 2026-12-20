@@ -51,4 +51,4 @@
 **A:** No. Content scripts run in an isolated world with their own `window` object. Scripts executing on the webpage cannot access or alter the extension's execution scope or modify `CONFIG`.
 
 **Q: Where is the Gemini API key kept?**  
-**A:** The key is strictly kept in the backend server's `.env` environment variable. `config.js` only knows `http://localhost:5000` (or the deployed proxy URL).
+**A:** The key is strictly kept in the backend server's `.env` environment variable. `config.js` only knows `https://formflow-ef1p.onrender.com`.

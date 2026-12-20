@@ -24,6 +24,14 @@ This repository implements **FormFlow**, a privacy-first Chrome Manifest V3 exte
 ## 2. Local Setup, Run, Lint & Test Commands
 
 ### Backend Proxy (`backend/`)
+
+#### Deploying the backend
+- Create a Render Web Service from `render.yaml` (at the repo root).
+- Set `GEMINI_API_KEY` and `ALLOWED_ORIGIN=chrome-extension://<EXTENSION_ID>` in the Render dashboard, then verify `https://<RENDER_URL>/health` returns `{"ok":true}`.
+- `ALLOWED_ORIGIN` must match the extension ID in `chrome://extensions` exactly; when `NODE_ENV=production`, the backend rejects requests without an `Origin` header (except `GET /health`).
+- Free-tier cold start: the first request after inactivity can take 30–60 seconds.
+
+#### Local development (optional)
 - **Node/npm setup:**
   ```powershell
   cd backend
@@ -49,7 +57,7 @@ This repository implements **FormFlow**, a privacy-first Chrome Manifest V3 exte
 ### Chrome Extension (`extension/`)
 - **No build step:** All extension files are vanilla JS/JSON loaded directly.
 - **Load unpacked:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
-- **Offline vs Live mode:** `extension/ui/widget.js` defaults `USE_DUMMY_DATA` to `true` (overridable via `window.FormFlow.USE_DUMMY_DATA = false`) so offline demo flows work without a running backend. Set to `false` when testing live proxy calls against `http://localhost:5000`.
+- **Offline vs Live mode:** `extension/ui/widget.js` defaults `USE_DUMMY_DATA` to `true` (overridable via `window.FormFlow.USE_DUMMY_DATA = false`) so offline demo flows work without a running backend. Set to `false` when testing live proxy calls against `https://formflow-ef1p.onrender.com` (or a local backend).
 
 ### Security & Verification Scripts
 - **Secret scan (run before every commit/push):**

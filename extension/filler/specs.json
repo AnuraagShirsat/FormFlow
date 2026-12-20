@@ -134,7 +134,7 @@
       "maxKB": 50,
       "formats": ["jpeg", "jpg", "png"]
     },
-    "sourceUrl": "http://localhost:3000/mock-form",
+    "sourceUrl": "https://formflow.local/mock-form",
     "lastVerified": "2026-11-23",
     "verified": false,
     "notes": "Placeholder configuration for Himani's mock test form."

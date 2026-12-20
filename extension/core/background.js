@@ -250,7 +250,7 @@ async function callBackendProxy(endpoint, payload) {
         code: isTimeout ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR',
         message: isTimeout
           ? 'Backend proxy request timed out. Please check that the backend server is running.'
-          : 'Unable to reach backend proxy. Ensure Node server is active on ' + CONFIG.BACKEND_BASE_URL
+          : 'Unable to reach the FormFlow server. Check your internet connection and try again. The server may take up to a minute to wake up.'
       }
     };
   }
