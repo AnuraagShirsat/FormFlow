@@ -276,4 +276,72 @@ test('POST /analyze-form with stubbed Gemini', async (t) => {
       console.log = origLog;
     }
   });
+
+  await t.test('logs one line with stage and zod paths on schema failure, and never logs API key on HTTP/network/timeout failure', async () => {
+    const logged = [];
+    const origErr = console.error;
+    const origFetch = global.fetch;
+    console.error = (...args) => logged.push(args.join(' '));
+
+    try {
+      // 1. Schema validation failure via stub
+      analyzeFormRouter.setCallGemini(async () => ({ wrongKey: 'RAW_MODEL_OUTPUT_SECRET' }));
+      const schemaRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Schema Fail',
+        fields: [{ id: 'f1', label: 'SECRET_FIELD_LABEL', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(schemaRes.status, 503);
+      assert.strictEqual(logged.length, 1);
+      assert.ok(logged[0].includes('stage=schema_validation'));
+      assert.ok(logged[0].includes('fields'));
+      assert.strictEqual(logged[0].includes('RAW_MODEL_OUTPUT_SECRET'), false);
+      assert.strictEqual(logged[0].includes('SECRET_FIELD_LABEL'), false);
+      assert.strictEqual(logged[0].includes('TEST_SECRET_API_KEY_DO_NOT_LEAK'), false);
+
+      // 2. HTTP error from Gemini via defaultCallGemini with stubbed fetch
+      analyzeFormRouter.resetCallGemini();
+      global.fetch = async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            message: 'Bad request with TEST_SECRET_API_KEY_DO_NOT_LEAK ' + 'x'.repeat(250)
+          }
+        })
+      });
+
+      const httpRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'HTTP Fail',
+        fields: [{ id: 'f1', label: 'SECRET_FIELD_LABEL', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(httpRes.status, 503);
+      assert.strictEqual(logged.length, 2);
+      assert.ok(logged[1].includes('stage=http_error'));
+      assert.ok(logged[1].includes('status=400'));
+      assert.strictEqual(logged[1].includes('TEST_SECRET_API_KEY_DO_NOT_LEAK'), false);
+      assert.strictEqual(logged[1].includes('SECRET_FIELD_LABEL'), false);
+
+      // 3. Timeout error from Gemini via defaultCallGemini with stubbed fetch
+      global.fetch = async () => {
+        const abortErr = new Error('aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      };
+      const timeoutRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Timeout Fail',
+        fields: [{ id: 'f1', label: 'SECRET_FIELD_LABEL', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(timeoutRes.status, 503);
+      assert.strictEqual(logged.length, 3);
+      assert.ok(logged[2].includes('stage=timeout'));
+      assert.strictEqual(logged[2].includes('TEST_SECRET_API_KEY_DO_NOT_LEAK'), false);
+    } finally {
+      global.fetch = origFetch;
+      console.error = origErr;
+      analyzeFormRouter.resetCallGemini();
+    }
+  });
 });
