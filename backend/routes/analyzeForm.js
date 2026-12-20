@@ -13,6 +13,9 @@ const config = require('../lib/config');
 const router = express.Router();
 
 const GEMINI_TIMEOUT_MS = 25000;
+const TOTAL_DEADLINE_MS = 50000;
+const MAX_PRIMARY_RETRIES = 2;
+const MAX_RETRY_AFTER_MS = 5000;
 const MAX_FIELDS = 100;
 const MAX_DOCS = 20;
 
@@ -133,11 +136,55 @@ const RESPONSE_SCHEMA = {
 /**
  * Creates an Error tagged with a safe logging stage and sanitized detail.
  */
-function createAnalysisError(stage, detail) {
+function createAnalysisError(stage, detail, extra) {
   const err = new Error(stage);
   err.analysisStage = stage;
   err.analysisDetail = detail || '';
+  if (extra && typeof extra === 'object') {
+    Object.assign(err, extra);
+  }
   return err;
+}
+
+function parseRetryAfterMs(headers) {
+  if (!headers || typeof headers.get !== 'function') return null;
+  const raw = headers.get('retry-after');
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.round(parseFloat(trimmed) * 1000)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isNaN(dateMs)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, dateMs - Date.now()));
+  }
+  return null;
+}
+
+function computeRetryDelayMs(retryIndex, retryAfterMs) {
+  if (typeof retryAfterMs === 'number') {
+    return retryAfterMs;
+  }
+  const baseMs = 1000 * Math.pow(2, retryIndex);
+  const jitterMs = Math.floor(Math.random() * 250);
+  return baseMs + jitterMs;
+}
+
+function isRetryableError(err) {
+  if (!err || !err.analysisStage) return false;
+  if (err.analysisStage === 'network') return true;
+  if (err.analysisStage === 'http_error') {
+    return err.httpStatus === 503 || err.httpStatus === 429;
+  }
+  return false;
+}
+
+function isFallbackEligibleError(err) {
+  return Boolean(
+    err &&
+    err.analysisStage === 'http_error' &&
+    (err.httpStatus === 503 || err.httpStatus === 429)
+  );
 }
 
 /**
@@ -157,10 +204,10 @@ function sanitizeLogMessage(text) {
  * Default Gemini REST API caller using plain fetch and x-goog-api-key header.
  * Never logs or throws URLs, headers, or the API key.
  */
-async function defaultCallGemini(input) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`;
+async function callGeminiModel(input, modelName, timeoutMs) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const payload = {
     systemInstruction: {
@@ -211,7 +258,11 @@ async function defaultCallGemini(input) {
     }
     throw createAnalysisError(
       'http_error',
-      `status=${response.status}${geminiMsg ? ` message="${geminiMsg}"` : ''}`
+      `status=${response.status}${geminiMsg ? ` message="${geminiMsg}"` : ''}`,
+      {
+        httpStatus: response.status,
+        retryAfterMs: response.status === 429 ? parseRetryAfterMs(response.headers) : null
+      }
     );
   }
 
@@ -241,6 +292,59 @@ async function defaultCallGemini(input) {
   }
 }
 
+let activeSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let activeFallbackModel = config.geminiFallbackModel;
+
+async function defaultCallGemini(input) {
+  const deadline = Date.now() + TOTAL_DEADLINE_MS;
+  let attempt = 0;
+  let lastErr = null;
+
+  for (let retry = 0; retry <= MAX_PRIMARY_RETRIES; retry++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw createAnalysisError('timeout', 'deadline_exceeded', { attempt, usedFallback: false });
+    }
+
+    attempt++;
+    const timeoutMs = Math.min(GEMINI_TIMEOUT_MS, remaining);
+    try {
+      return await callGeminiModel(input, config.geminiModel, timeoutMs);
+    } catch (err) {
+      err.attempt = attempt;
+      err.usedFallback = false;
+      lastErr = err;
+
+      if (retry >= MAX_PRIMARY_RETRIES || !isRetryableError(err)) {
+        break;
+      }
+
+      const delayMs = computeRetryDelayMs(retry, err.retryAfterMs);
+      if (delayMs >= (deadline - Date.now())) {
+        break;
+      }
+      await activeSleep(delayMs);
+    }
+  }
+
+  if (activeFallbackModel && isFallbackEligibleError(lastErr)) {
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      attempt++;
+      const timeoutMs = Math.min(GEMINI_TIMEOUT_MS, remaining);
+      try {
+        return await callGeminiModel(input, activeFallbackModel, timeoutMs);
+      } catch (err) {
+        err.attempt = attempt;
+        err.usedFallback = true;
+        throw err;
+      }
+    }
+  }
+
+  throw lastErr;
+}
+
 let activeCallGemini = defaultCallGemini;
 
 router.setCallGemini = function setCallGemini(fn) {
@@ -249,6 +353,22 @@ router.setCallGemini = function setCallGemini(fn) {
 
 router.resetCallGemini = function resetCallGemini() {
   activeCallGemini = defaultCallGemini;
+};
+
+router.setSleep = function setSleep(fn) {
+  activeSleep = typeof fn === 'function' ? fn : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+};
+
+router.resetSleep = function resetSleep() {
+  activeSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+};
+
+router.setFallbackModel = function setFallbackModel(model) {
+  activeFallbackModel = typeof model === 'string' ? model.trim() : '';
+};
+
+router.resetFallbackModel = function resetFallbackModel() {
+  activeFallbackModel = config.geminiFallbackModel;
 };
 
 /**
@@ -373,8 +493,10 @@ router.post('/analyze-form', async (req, res) => {
     return res.status(200).json(sanitizedResponse);
   } catch (err) {
     const stage = (err && err.analysisStage) ? err.analysisStage : 'gemini_call';
+    const attempt = (err && typeof err.attempt === 'number') ? err.attempt : 1;
+    const usedFallback = Boolean(err && err.usedFallback);
     const detail = (err && err.analysisDetail) ? ` ${err.analysisDetail}` : '';
-    console.error(`[analyze-form] failed stage=${stage}${detail}`);
+    console.error(`[analyze-form] failed stage=${stage} attempt=${attempt} fallback=${usedFallback}${detail}`);
     return res.status(503).json({
       success: false,
       error: {
