@@ -4,7 +4,7 @@
 `config.js` serves as the centralized, immutable configuration registry for the FormFlow Chrome extension. It declares:
 - Backend proxy connection endpoints (`BACKEND_BASE_URL` and `PRODUCTION_BASE_URL`).
 - Network request timeout limit (`REQUEST_TIMEOUT_MS` set to 60,000 ms to accommodate Render server cold starts).
-- Demonstration toggle (`CONFIG.USE_DUMMY_DATA = false`), allowing the widget to read global configuration rather than relying on hardcoded constants.
+- Live backend proxy configuration (`BACKEND_BASE_URL`, `REQUEST_TIMEOUT_MS`), local storage keys, and blank `DEFAULT_PROFILE` schema.
 - Canonical local storage keys (`STORAGE_KEYS`).
 - Canonical blank profile schema (`DEFAULT_PROFILE`), with all fields initialized to `null`. This includes newly added profile keys: `state`, `district`, `rollNumber`, and `bankName`.
 - Extractor key normalization map (`EXTRACT_KEY_MAP`), mapping vision/extractor keys (e.g. `annual_income`, `student_name`, `ifsc_code`, `account_number`) to standard profile keys while ignoring unmapped keys (e.g. `certificate_number`, `issue_date`).
@@ -25,8 +25,8 @@
 **Q: Why was the network timeout increased to 60,000 milliseconds?**  
 **A:** Free-tier cloud hosting services (such as Render) spin down container instances during idle periods. When a student initiates form analysis or document extraction after inactivity, cold starts can take 30 to 45 seconds. Raising `REQUEST_TIMEOUT_MS` to 60 seconds prevents false-positive network timeouts during backend spin-up.
 
-**Q: How does `CONFIG.USE_DUMMY_DATA` affect live operation vs offline demos?**  
-**A:** When `CONFIG.USE_DUMMY_DATA` is `false`, FormFlow triggers live DOM scans and communicates with the Node proxy for real AI-powered form analysis and document extractions. Setting it to `true` switches the widget to offline mock fixtures for robust offline demonstration without network dependencies.
+**Q: How does FormFlow connect to the backend?**  
+**A:** FormFlow always triggers live DOM scans and communicates with the Node proxy for real AI-powered form analysis and document extractions.
 
 **Q: How are non-standard extractor field names handled?**  
 **A:** `CONFIG.EXTRACT_KEY_MAP` explicitly maps recognized extractor field names (such as `annual_income`, `percentage`, `student_name`) to canonical profile keys. Any unrecognized keys (such as `certificate_number` or `issue_date`) are deliberately excluded to prevent schema pollution.

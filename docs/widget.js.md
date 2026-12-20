@@ -5,7 +5,7 @@
 - Mounts inside a closed Shadow DOM (`mode: 'closed'`), shielding FormFlow from host webpage styles and scripts.
 - Implements a re-load guard (`__widgetLoaded`) and stray-host cleanup to guarantee that clicking the extension icon repeatedly never creates duplicate pills.
 - Implements `positionPanel()` to dynamically place the panel below the pill (`.ff-panel-below`) when dragged near the top of the viewport, or align it to the left (`.ff-panel-left`) when dragged near the left edge.
-- Reads `CONFIG.USE_DUMMY_DATA` dynamically rather than using a hardcoded toggle. When dummy mode is active, displays a small amber **'Demo data'** chip in the panel header so students and testers can never mistake mock data for live results.
+- Always calls the backend proxy (`ANALYZE_FORM`) for live form analysis and shows an honest empty or error state if unavailable.
 - Shows a **'Waking up the server…'** notice after 6 seconds of unresolved loading, warning users that the free backend may be cold-starting (can take up to ~1 minute).
 - Clears `state.errorMessage` at the start of every `loadData` and `switchLanguage` call, and on every success path, so stale errors never persist across retries or language switches. Displays a **Retry** button next to any active error.
 - Builds a `labelMap` from `state.scannedFields` (id → label) in `buildFieldsView()` so field cards show human-readable labels (e.g. *"Full name (as per Aadhaar)"*) instead of raw ids like `fullName`; falls back to `field.id` if no label is available.
@@ -23,7 +23,7 @@
 - **Intelligent Panel Positioning (`positionPanel`):** When the user drags the pill or opens the panel, `positionPanel()` evaluates the pill's bounding client rect:
   - If `rect.top < 560px` (near the top of the screen), adds `.ff-panel-below` so the panel expands downward instead of overflowing above the viewport.
   - If `rect.left < 390px` (near the left edge), adds `.ff-panel-left` so the panel aligns left instead of clipping against the left screen boundary.
-- **Dynamic Configuration Toggle:** Replaces hardcoded dummy constants with `getUseDummyData()`, which dynamically reads `CONFIG.USE_DUMMY_DATA` (defaulting to `false` for live mode). When dummy mode is active a small amber chip reading *"Demo data"* is appended to the panel header title via `buildHeader()`.
+- **Live-Only Analysis:** `widget.js` always sends `ANALYZE_FORM` to the background service worker and renders field explanations, examples, and source documents only when non-empty values are returned.
 - **Cold-Start Notice:** `startColdStartTimer()` sets a 6-second `setTimeout`. If `state.isLoading` is still `true` when it fires, it sets `state.coldStartNotice` to `true` and calls `render()`. The loading view then shows the message *"Waking up the server, this can take up to a minute"* beneath the spinner. The timer is cleared as soon as data arrives, an error is shown, or dummy mode short-circuits.
 - **Error Clearing & Retry:** `state.errorMessage` is set to `''` at the beginning of `loadData()` and `switchLanguage()`. On every success branch it is cleared again. The error display renders an `ff-error-box` container with a `ff-retry-btn` button that calls `loadData()` directly, so the user can recover without reopening the panel.
 - **Field Label Map (`buildFieldsView`):** Before rendering field cards, builds `labelMap = {}` from `state.scannedFields` mapping each `field.id` to `field.label`. Card titles use `labelMap[field.id] || field.label || field.id` as `displayLabel`.
@@ -34,8 +34,8 @@
 
 ## 3. Judge Questions with Short Answers
 
-**Q: Why can a user see 'Demo data' in the header?**  
-**A:** When `CONFIG.USE_DUMMY_DATA` is `true`, `buildHeader()` appends an amber chip with the text *"Demo data"* immediately after the title. This prevents testers or judges from confusing pre-seeded fixture responses with real AI extraction results.
+**Q: How does the Photo tab visibility work?**  
+**A:** The Photo tab is shown only when the scanned form includes at least one `file`, photo, or signature field.
 
 **Q: What happens if the backend is slow to respond on first load?**  
 **A:** A 6-second timer (`startColdStartTimer`) fires if the loading state has not resolved. It sets a flag that causes the loading screen to display *"Waking up the server, this can take up to a minute"*, giving users context instead of an indefinite spinner. The notice disappears as soon as data or an error arrives.

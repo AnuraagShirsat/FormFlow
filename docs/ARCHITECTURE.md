@@ -45,22 +45,21 @@ flowchart LR
 ### 2.2 Extension Filler (`extension/filler/`)
 - `matcher.js`: `createFillPlan(scannedFields, profile)` scores fields against `SYNONYM_DICTIONARY` (EN/KN/HI), enforces type compatibility, adapts dates/options/numbers, and outputs `FillPlanItem[]` (`status: 'green' | 'red'`).
 - `filler.js`: `fillFields(plan)` locates targets (`id`, `name`, CSS selector), rejects `password`/`hidden`, sets values using native prototype descriptors (`HTMLInputElement.prototype` / `HTMLTextAreaElement.prototype` / `HTMLSelectElement.prototype`), dispatches bubbling `input`/`change`/`blur` events, outlines `red` fields in `#ef4444`, scrolls to first `red` field, and records `undoStack` for `undoFill()`.
-- `specs.json`: Portal photo/signature dimension and KB specifications (`ssp-karnataka`, `nsp-national`, `nta-jeemain`, `upsc-online`, `ibps-exam`, `ssc-cgl`, `mock-scholarship-portal`, `generic-default`).
+- `specs.json`: Verified portal photo/signature dimension and KB specifications (`ssp-karnataka`, `nsp-national`, `nta-jeemain`, `upsc-online`, `ibps-exam`, `ssc-cgl`), matched only when the current page hostname matches `sourceUrl`.
 
 ### 2.3 Extension UI (`extension/ui/`)
 - `domUtil.js`: `window.FormFlow.ui.el()` safe DOM builder (`document.createElement`, `textContent`, attribute allow-list).
 - `uploadChecks.js`: `checkUpload(file)` enforces `<= 5 MB`, magic bytes (`FF D8 FF`, `89 50 4E 47`, `%PDF`), and `createImageBitmap()` decodability.
 - `imageFixer.js` & `imageFixerPanel.js`: Center-crops and re-encodes images onto HTML5 `<canvas>` as EXIF-stripped JPEGs across `QUALITY_STEPS = [0.92..0.35]` to meet portal `maxKB`.
 - `review.js`: Renders Upload and Review tabs.
-- `widget.js` & `widgetStyles.js`: Closed Shadow DOM container, draggable pill, 5-tab navigation, and `USE_DUMMY_DATA` toggle.
-- `dummyData.js`: Offline synthetic `SAMPLE` fixtures (`analyzeForm` for `en`/`kn`/`hi`, `extractDocument`, `profile`).
+- `widget.js` & `widgetStyles.js`: Closed Shadow DOM container, draggable pill, conditional tab navigation (`Photo` tab shown only when a file/photo/signature field is present).
 
 ### 2.4 Backend Proxy (`backend/`)
 - `server.js`: Disables `x-powered-by`, sets `trust proxy: 1`, applies `helmet`, scopes JSON body limits (`6mb` for `/extract-document`, `200kb` for all other routes), applies `express-rate-limit` (`config.rateLimitPerMin`, skipping `/health`), mounts `verifyOrigin`, `GET /health`, `routes/analyzeForm.js`, `routes/extractDocument.js`, `notFoundHandler`, `errorHandler`.
 - `lib/config.js`: Loads `.env` (backend or root), fails fast if `GEMINI_API_KEY` is missing, freezes `config`.
 - `middleware/security.js`: `verifyOrigin` (enforces `ALLOWED_ORIGIN` and `NODE_ENV=production` `Origin` requirement), `notFoundHandler`, `errorHandler`.
 - `routes/analyzeForm.js`: `POST /analyze-form` (currently a contract stub).
-- `routes/extractDocument.js`: `POST /extract-document` (and `POST /`) validates upload (`MAX_DECODED_BYTES = 4 MB`, magic bytes), calls Gemini Vision using `process.env.GEMINI_MODEL` (default `gemini-1.5-flash`, with offline fixture fallback if no API key), and sanitizes output via `validateOutputSchema()`.
+- `routes/extractDocument.js`: `POST /extract-document` (and `POST /`) validates upload (`MAX_DECODED_BYTES = 4 MB`, magic bytes), calls Gemini Vision using `process.env.GEMINI_MODEL` (with offline fixture fallback if no API key), and sanitizes output via `validateOutputSchema()`.
 
 ---
 
@@ -69,7 +68,7 @@ flowchart LR
 ### 3.1 Form Analysis & Fill Lifecycle
 1. User clicks extension icon -> `background.js` injects scripts -> `widget.js: mountWidget()` -> `loadData()`.
 2. `scanner.js: scanForm()` extracts `FormField[]` (no values, no passwords/hidden).
-3. If `USE_DUMMY_DATA === false`, `background.js` sends `POST /analyze-form` -> `widget.js` renders **Checklist** and **Fields**.
+3. `background.js` sends `POST /analyze-form` -> `widget.js` renders **Checklist** and **Fields**.
 4. User opens **Review** -> `matcher.js: createFillPlan(fields, profile)` -> user reviews/edits local copy -> clicks **Fill form** -> `filler.js: fillFields(approvedPlan)` populates `green` fields only and highlights `red` fields. Form is **never** auto-submitted.
 
 ### 3.2 Document Extraction Lifecycle

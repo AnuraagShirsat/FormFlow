@@ -118,45 +118,5 @@
     "lastVerified": "2026-11-20",
     "verified": true,
     "notes": "SSC online application portal specifications for legacy/OTR photo and scanned signatures."
-  },
-  {
-    "id": "mock-scholarship-portal",
-    "name": "FormFlow Mock Scholarship Portal (Hackathon Test Form)",
-    "photo": {
-      "widthPx": 200,
-      "heightPx": 200,
-      "maxKB": 100,
-      "formats": ["jpeg", "jpg", "png"]
-    },
-    "signature": {
-      "widthPx": 200,
-      "heightPx": 100,
-      "maxKB": 50,
-      "formats": ["jpeg", "jpg", "png"]
-    },
-    "sourceUrl": "https://formflow.local/mock-form",
-    "lastVerified": "2026-11-23",
-    "verified": false,
-    "notes": "Placeholder configuration for Himani's mock test form."
-  },
-  {
-    "id": "generic-default",
-    "name": "FormFlow Generic Fallback Profile",
-    "photo": {
-      "widthPx": 200,
-      "heightPx": 230,
-      "maxKB": 50,
-      "formats": ["jpeg", "jpg"]
-    },
-    "signature": {
-      "widthPx": 140,
-      "heightPx": 60,
-      "maxKB": 30,
-      "formats": ["jpeg", "jpg"]
-    },
-    "sourceUrl": "https://formflow.local/specs/default",
-    "lastVerified": "2026-11-23",
-    "verified": false,
-    "notes": "Placeholder fallback configuration when the host portal is unrecognized."
   }
 ]

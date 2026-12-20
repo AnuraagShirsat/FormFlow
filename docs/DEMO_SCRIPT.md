@@ -15,8 +15,7 @@
    ```
    Set `GEMINI_API_KEY` (your API key) and `PORT=5000` in `backend/.env`. (Leave `ALLOWED_ORIGIN` empty for local testing or set to `chrome-extension://<your-extension-id>`.)
 3. **Extension Mode Check:**
-   - **Offline Demo Mode (default):** `extension/ui/widget.js` defaults `USE_DUMMY_DATA` to `true`.
-   - **Live Proxy Mode:** Set `USE_DUMMY_DATA = false` in `extension/ui/widget.js` (or `window.FormFlow.USE_DUMMY_DATA = false` before mount) and start the backend:
+   - **Live Proxy Mode:** Ensure the backend is running (or reachable at `BACKEND_BASE_URL`) with `GEMINI_API_KEY` and `GEMINI_MODEL` set:
      ```powershell
      cd backend
      npm start
@@ -59,7 +58,7 @@
 
 ### Step 3: Checklist & Multilingual Field Explanations (`EN` / `KN` / `HI`)
 1. On the **Checklist** tab, verify required documents (`Aadhaar Card`, `Income Certificate`, `10th Marksheet`, `Bank Passbook`, `Passport Photo`) render with `Required` chips.
-2. Switch to the **Fields** tab and expand `fullName` -> verify English explanation, `Example: SAMPLE: Kavya Ramesh Shetty`, and `Source Document: Aadhaar Card`.
+2. Switch to the **Fields** tab and expand `fullName` -> verify English explanation, example, and source document from the live backend analysis.
 3. Click **KN** (then **HI**) in the header -> verify `fullName` explanation updates to Kannada (`ನಿಮ್ಮ ಆಧಾರ್ ಕಾರ್ಡ್‌ನಲ್ಲಿ...`) and Hindi (`आपके आधिकारिक आधार कार्ड...`).
 
 ### Step 4: Security Checkpoint — Hostile XSS & Prompt-Injection Field
@@ -71,7 +70,7 @@
 2. **Negative Security Check:** Select `Aadhaar Card` and upload `fixtures/security/fake_exe_as_jpg.jpg` (or `corrupt_image.png`).
    - *Expected:* Rejected client-side by `uploadChecks.js` with `"Unsupported file type. Please upload a JPEG, PNG, or PDF document."` (or corrupt image error).
 3. **Positive Upload Check:** Upload `fixtures/id_card.png` (or `fixtures/bank_passbook.png`).
-   - *Expected:* Passes magic-byte + `createImageBitmap` checks; extracts fields (from `dummyData.js` in offline mode, or `POST /extract-document` in live mode) and saves `aadhaarLast4` (`4321`)—never 12 digits—into `chrome.storage.local`.
+   - *Expected:* Passes magic-byte + `createImageBitmap` checks; extracts fields via `POST /extract-document` and saves `aadhaarLast4` (`4321`)—never 12 digits—into `chrome.storage.local`.
 
 ### Step 6: Review, Inline Edit, Fill & Undo
 1. Open the **Review** tab.
@@ -94,4 +93,4 @@
 
 1. Click **Clear my data** in the FormFlow widget header -> *Expected:* `"Profile data cleared from local storage."` (`formflow_profile_v1` removed from `chrome.storage.local`).
 2. Reload `mock-form/index.html` to reset form inputs.
-3. If `USE_DUMMY_DATA` was changed to `false` for live testing, restore `var USE_DUMMY_DATA = true;` if returning to offline demo mode, and stop the backend server (`Ctrl+C`).
+3. Stop the backend server (`Ctrl+C`) when done.

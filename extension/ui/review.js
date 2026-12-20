@@ -44,27 +44,80 @@
     return node;
   };
 
-  // Supported upload document types matching backend contract
-  var DOC_TYPES = [
-    { value: 'aadhaar', label: 'Aadhaar Card' },
-    { value: 'marksheet_10th', label: '10th Marksheet' },
-    { value: 'marksheet_12th', label: '12th Marksheet' },
-    { value: 'income_certificate', label: 'Income Certificate' },
-    { value: 'caste_certificate', label: 'Caste Certificate' }
+  var SUPPORTED_EXTRACT_DOCS = [
+    { value: 'aadhaar', label: 'Aadhaar Card', pattern: /\b(aadhaar|adhaar|uidai)\b/i },
+    { value: 'marksheet_10th', label: '10th Marksheet', pattern: /\b(10th|sslc|matric|secondary|class\s*10)\b/i },
+    { value: 'marksheet_12th', label: '12th Marksheet', pattern: /\b(12th|puc|hsc|higher\s*secondary|class\s*12)\b/i },
+    { value: 'income_certificate', label: 'Income Certificate', pattern: /\bincome\b/i },
+    { value: 'caste_certificate', label: 'Caste Certificate', pattern: /\b(caste|category|community|obc|sc\/st)\b/i }
   ];
+
+  /**
+   * Maps backend-returned requiredDocuments to the subset of document types
+   * supported by /extract-document using deterministic keyword matching.
+   *
+   * @param {Array} requiredDocuments
+   * @returns {Array<{value: string, label: string}>}
+   */
+  function mapRequiredDocsToSupportedTypes(requiredDocuments) {
+    if (!Array.isArray(requiredDocuments) || requiredDocuments.length === 0) {
+      return [];
+    }
+    var seen = {};
+    var mapped = [];
+    requiredDocuments.forEach(function (doc) {
+      if (!doc || typeof doc.name !== 'string') return;
+      var text = doc.name.trim();
+      if (!text) return;
+
+      var matchedAny = false;
+      SUPPORTED_EXTRACT_DOCS.forEach(function (spec) {
+        if (spec.pattern.test(text)) {
+          matchedAny = true;
+          if (!seen[spec.value]) {
+            seen[spec.value] = true;
+            mapped.push({ value: spec.value, label: spec.label });
+          }
+        }
+      });
+
+      // If a generic marksheet is mentioned without 10th/12th qualifier, include both marksheet extractors
+      if (!matchedAny && /\bmarksheet\b|\bmarks\s*card\b/i.test(text)) {
+        ['marksheet_10th', 'marksheet_12th'].forEach(function (val) {
+          var spec = SUPPORTED_EXTRACT_DOCS.find(function (s) { return s.value === val; });
+          if (spec && !seen[spec.value]) {
+            seen[spec.value] = true;
+            mapped.push({ value: spec.value, label: spec.label });
+          }
+        });
+      }
+    });
+    return mapped;
+  }
+  root.FormFlow.ui.mapRequiredDocsToSupportedTypes = mapRequiredDocsToSupportedTypes;
 
   /**
    * 1. Render Document Upload Panel
    *
    * @param {HTMLElement} container Parent DOM element.
-   * @param {Object} ctx Context: { useDummy, getProfile(), saveProfile(updates), onProfileChanged() }
+   * @param {Object} ctx Context: { requiredDocuments, getProfile(), saveProfile(updates), onProfileChanged() }
    */
   function renderUploadPanel(container, ctx) {
     while (container.firstChild) {
       container.removeChild(container.firstChild);
     }
 
-    var selectedDocType = 'aadhaar';
+    var requiredDocs = (ctx && Array.isArray(ctx.requiredDocuments)) ? ctx.requiredDocuments : [];
+    var availableDocTypes = mapRequiredDocsToSupportedTypes(requiredDocs);
+
+    if (availableDocTypes.length === 0) {
+      container.appendChild(
+        el('div', 'No extractable supporting documents are required for this form.', { class: 'ff-empty' })
+      );
+      return;
+    }
+
+    var selectedDocType = availableDocTypes[0].value;
 
     // Status message area
     var statusBox = el('div', null, { class: 'ff-hidden' });
@@ -84,7 +137,7 @@
     var resultsBox = el('div', null, { class: 'ff-hidden' });
 
     // Document Type Selector
-    var docSelectOptions = DOC_TYPES.map(function (dt) {
+    var docSelectOptions = availableDocTypes.map(function (dt) {
       return el('option', dt.label, { value: dt.value });
     });
 
@@ -187,22 +240,13 @@
     }
 
     /**
-     * Dispatches file to offline dummy data or real backend extraction.
+     * Dispatches file to real backend extraction.
      * @param {File} file
      */
     function executeExtraction(file) {
       showStatus('Extracting document information...', false);
 
-      // Dummy mode
-      if (ctx && ctx.useDummy) {
-        var dummyData = (root.FormFlow.ui.dummy && root.FormFlow.ui.dummy.extractDocument)
-          ? root.FormFlow.ui.dummy.extractDocument
-          : { docType: selectedDocType, fields: {} };
-        processExtractionResults(dummyData);
-        return;
-      }
-
-      // Real mode: Read to base64 WITHOUT the data: prefix
+      // Read to base64 WITHOUT the data: prefix
       var reader = new FileReader();
       reader.onload = function () {
         var dataUrl = reader.result;
@@ -448,6 +492,11 @@
       };
     });
 
+    if (localPlan.length === 0) {
+      container.appendChild(el('div', 'No form fields detected on this page.', { class: 'ff-empty' }));
+      return;
+    }
+
     var summaryBox = el('div', null, { class: 'ff-hidden' });
 
     function showSummary(text, isError) {
@@ -646,7 +695,8 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       renderUploadPanel: renderUploadPanel,
-      renderReviewPanel: renderReviewPanel
+      renderReviewPanel: renderReviewPanel,
+      mapRequiredDocsToSupportedTypes: mapRequiredDocsToSupportedTypes
     };
   }
 })(typeof self !== 'undefined' ? self : this);

@@ -11,9 +11,10 @@ const path = require('node:path');
 process.env['GEMINI_' + 'API_KEY'] = 'test-placeholder-key-for-unit-tests';
 process.env.ALLOWED_ORIGIN = 'chrome-extension://testextensionid';
 process.env.RATE_LIMIT_PER_MIN = '5';
-process.env.GEMINI_MODEL = 'gemini-1.5-flash';
+process.env.GEMINI_MODEL = 'test-model';
 
 const app = require('../server');
+const analyzeFormRouter = require('../routes/analyzeForm');
 const extractDocument = require('../routes/extractDocument');
 const domUtil = require('../../extension/ui/domUtil');
 const matcher = require('../../extension/filler/matcher');
@@ -90,31 +91,53 @@ test('Backend API: /health, 404, origin check, /analyze-form contract, body limi
   });
 
   await t.test('POST /analyze-form returns contract-compliant AnalyzeFormResponse', async () => {
-    const res = await requestJson(
-      server,
-      'POST',
-      '/analyze-form',
-      {
-        language: 'kn',
-        pageTitle: 'Scholarship Form (SAMPLE)',
-        fields: [
-          { id: 'full_name', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }
-        ]
-      },
-      { Origin: 'chrome-extension://testextensionid' }
-    );
-    assert.strictEqual(res.status, 200);
-    assert.ok(Array.isArray(res.body.fields));
-    assert.strictEqual(res.body.fields.length, 1);
-    const f = res.body.fields[0];
-    assert.strictEqual(f.id, 'full_name');
-    assert.strictEqual(typeof f.explanation, 'string');
-    assert.strictEqual(typeof f.explanationLocal, 'string');
-    assert.ok(f.explanationLocal.length > 0);
-    assert.strictEqual(typeof f.example, 'string');
-    assert.strictEqual(typeof f.sourceDocument, 'string');
-    assert.ok(Array.isArray(res.body.requiredDocuments));
-    assert.ok(res.body.requiredDocuments.every((d) => typeof d.name === 'string' && typeof d.why === 'string'));
+    analyzeFormRouter.setCallGemini(async () => ({
+      fields: [
+        {
+          id: 'full_name',
+          explanation: 'Your official full name.',
+          explanationLocal: 'ನಿಮ್ಮ ಅಧಿಕೃತ ಪೂರ್ಣ ಹೆಸರು.',
+          example: 'Priya Patil',
+          sourceDocument: 'ID Card'
+        }
+      ],
+      requiredDocuments: [
+        {
+          name: 'ID Card',
+          why: 'Verifies student identity.',
+          fieldIds: ['full_name']
+        }
+      ]
+    }));
+    try {
+      const res = await requestJson(
+        server,
+        'POST',
+        '/analyze-form',
+        {
+          language: 'kn',
+          pageTitle: 'Scholarship Form (SAMPLE)',
+          fields: [
+            { id: 'full_name', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }
+          ]
+        },
+        { Origin: 'chrome-extension://testextensionid' }
+      );
+      assert.strictEqual(res.status, 200);
+      assert.ok(Array.isArray(res.body.fields));
+      assert.strictEqual(res.body.fields.length, 1);
+      const f = res.body.fields[0];
+      assert.strictEqual(f.id, 'full_name');
+      assert.strictEqual(typeof f.explanation, 'string');
+      assert.strictEqual(typeof f.explanationLocal, 'string');
+      assert.ok(f.explanationLocal.length > 0);
+      assert.strictEqual(typeof f.example, 'string');
+      assert.strictEqual(typeof f.sourceDocument, 'string');
+      assert.ok(Array.isArray(res.body.requiredDocuments));
+      assert.ok(res.body.requiredDocuments.every((d) => typeof d.name === 'string' && typeof d.why === 'string'));
+    } finally {
+      analyzeFormRouter.resetCallGemini();
+    }
   });
 
   await t.test('POST /analyze-form rejects invalid language with 400 INVALID_PAYLOAD', async () => {

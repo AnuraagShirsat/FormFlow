@@ -39,7 +39,7 @@ This file is consumed directly by Himani's photo & signature fixer tool in `/ext
   ```
 - **Strict Verification Protocol**:
   - `verified: true`: Specs were directly checked against official government gazettes, applicant user guides, or active portal upload validation rules (e.g., SSP Karnataka, NSP, NTA, UPSC, IBPS, SSC).
-  - `verified: false`: Explicitly marked as a **placeholder** (e.g., `mock-scholarship-portal` for the hackathon test page, and `generic-default` for unrecognized portals). No speculative or invented values are ever marked as verified.
+  - `verified: true`: Curated portal specifications matched only when the current page hostname equals the spec's `sourceUrl` hostname.
 - **Client-Side Image Manipulation**: The fixer widget reads this registry, inspects `window.location.hostname` or the active form's identifier, selects the matching spec entry, and performs client-side canvas-based scaling and JPEG quality adjustment to produce compliant binaries under `maxKB`.
 
 ---
@@ -50,7 +50,7 @@ This file is consumed directly by Himani's photo & signature fixer tool in `/ext
 **A:** All verified entries (`verified: true`) come directly from official government portal notifications, bulletins, and candidate guidelines (e.g., SSP Karnataka Post-Matric user manual, NTA JEE Main information bulletin, UPSC OTR instructions). The links are documented in the `sourceUrl` property.
 
 **Q: What happens if a student is on a portal not listed in `specs.json`?**  
-**A:** The extension falls back to `generic-default` (which uses the standard Indian government 200×230 px photo at <50 KB and 140×60 px signature at <30 KB), while alerting the user that the portal uses fallback specifications.
+**A:** If the current page hostname does not match any curated portal's `sourceUrl` host, the extension parses size/dimension limits from the form's own field labels/hints, or asks the user to enter width, height, and max KB manually.
 
 **Q: How does Himani's fixer use this data?**  
 **A:** Himani's fixer reads `photo` and `signature` constraints for the detected portal. When a student selects their photo, it uses an HTML5 canvas to resize to `widthPx` × `heightPx`, iteratively compresses the JPEG quality until the resulting byte size is strictly beneath `maxKB`, and displays a side-by-side before/after preview.
@@ -59,7 +59,7 @@ This file is consumed directly by Himani's photo & signature fixer tool in `/ext
 
 ## 4. What to know before the judges
 - Indian government portals are notorious for strict client-side validation: if a photo is 51 KB instead of 50 KB or 201×231 px instead of 200×230 px, the form silently fails or rejects the upload. `specs.json` solves this major student pain point.
-- Only verified portals have `verified: true`. The mock portal (`mock-scholarship-portal`) is clearly marked `verified: false` and identified as a hackathon test harness.
+- Only verified portals with `verified: true` are included in `specs.json`.
 - This registry is stored locally in the extension bundle — zero remote network latency and 100% offline functionality.
 
 ---

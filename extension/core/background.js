@@ -274,7 +274,6 @@ async function injectExtensionScripts(tabId) {
     'ui/domUtil.js',
     'ui/uploadChecks.js',
     'ui/widgetStyles.js',
-    'ui/dummyData.js',
     'ui/imageFixer.js',
     'ui/review.js',
     'ui/imageFixerPanel.js',

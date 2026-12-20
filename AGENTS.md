@@ -11,7 +11,7 @@ This repository implements **FormFlow**, a privacy-first Chrome Manifest V3 exte
 | `extension/manifest.json` | Chrome MV3 manifest (`activeTab`, `storage`, `scripting`) | Anuraag |
 | `extension/core/` | `config.js`, `background.js` (SW), `content.js` (bridge), `scanner.js` (DOM/Shadow/iframe scanner) | Anuraag |
 | `extension/filler/` | `matcher.js` (synonym matching & `FillPlanItem[]`), `filler.js` (DOM fill & undo), `specs.json` (portal photo/sig specs) | Kartik |
-| `extension/ui/` | `domUtil.js`, `uploadChecks.js`, `dummyData.js`, `imageFixer.js`, `imageFixerPanel.js`, `review.js`, `widget.js`, `widgetStyles.js` | Himani |
+| `extension/ui/` | `domUtil.js`, `uploadChecks.js`, `imageFixer.js`, `imageFixerPanel.js`, `review.js`, `widget.js`, `widgetStyles.js` | Himani |
 | `backend/` | Express proxy (`server.js`, `lib/config.js`, `middleware/security.js`, `routes/analyzeForm.js`, `routes/extractDocument.js`) | Ivan (`extractDocument.js`: Kartik) |
 | `contracts/` | `contract.json` (JSON Schema Draft-07) and `contract.md` (shared API/data contract) | Anuraag |
 | `mock-form/` | `index.html` — synthetic scholarship test form with hostile XSS/prompt-injection test field | Himani |
@@ -57,7 +57,7 @@ This repository implements **FormFlow**, a privacy-first Chrome Manifest V3 exte
 ### Chrome Extension (`extension/`)
 - **No build step:** All extension files are vanilla JS/JSON loaded directly.
 - **Load unpacked:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
-- **Offline vs Live mode:** `extension/ui/widget.js` defaults `USE_DUMMY_DATA` to `true` (overridable via `window.FormFlow.USE_DUMMY_DATA = false`) so offline demo flows work without a running backend. Set to `false` when testing live proxy calls against `https://formflow-ef1p.onrender.com` (or a local backend).
+- **Live mode only:** Extension calls the backend proxy (`https://formflow-ef1p.onrender.com` or a local backend configured in `extension/core/config.js`) for form analysis and document extraction.
 
 ### Security & Verification Scripts
 - **Secret scan (run before every commit/push):**
@@ -88,7 +88,7 @@ This repository implements **FormFlow**, a privacy-first Chrome Manifest V3 exte
 6. **File Upload Defense-in-Depth:**
    - Client (`extension/ui/uploadChecks.js`) and server (`backend/routes/extractDocument.js`) both inspect magic bytes (`FF D8 FF` JPEG, `89 50 4E 47` PNG, `%PDF-` PDF) rather than trusting filename extensions or browser MIME types.
 7. **No `web_accessible_resources` Exposure:**
-   - `extension/manifest.json` intentionally omits `web_accessible_resources` so host pages cannot fingerprint or read extension assets (`filler/specs.json` is fetched by `background.js` via `GET_SPECS`; offline fixtures live in `extension/ui/dummyData.js`).
+   - `extension/manifest.json` intentionally omits `web_accessible_resources` so host pages cannot fingerprint or read extension assets (`filler/specs.json` is fetched by `background.js` via `GET_SPECS`).
 
 ---
 
