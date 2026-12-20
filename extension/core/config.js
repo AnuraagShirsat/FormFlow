@@ -6,22 +6,17 @@
  * SECURITY: NEVER store API keys or secrets in this or any extension file.
  */
 
-// Backend proxy configuration.
-// In development, points to the local Node proxy.
-// In production, update this to your deployed proxy domain.
+// Hosted backend configuration.
 const CONFIG = {
-  // Base URL for the Node proxy holding Gemini credentials
-  BACKEND_BASE_URL: 'http://localhost:5000',
-
-  // Fallback production placeholder for deployment verification
-  PRODUCTION_BASE_URL: 'https://formflow-backend.example.com',
+  // Base URL for the FormFlow backend holding Gemini credentials
+  BACKEND_BASE_URL: 'https://formflow-ef1p.onrender.com',
 
   // Network request timeout limit in milliseconds (60 seconds for Render cold starts)
   REQUEST_TIMEOUT_MS: 60000,
 
   // Offline demonstration toggle:
   // true: Uses offline fixtures from window.FormFlow.ui.dummy
-  // false: Sends ANALYZE_FORM messages to background service worker and local Node proxy
+  // false: Sends ANALYZE_FORM messages to background service worker and the FormFlow backend
   USE_DUMMY_DATA: false,
 
   // Local storage keys (scoped to chrome.storage.local)

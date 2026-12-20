@@ -17,8 +17,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://formflow-backend.example.com/*",
-    "http://localhost:5000/*"
+    "https://formflow-ef1p.onrender.com/*"
   ],
   "background": {
     "service_worker": "core/background.js"

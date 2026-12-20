@@ -40,7 +40,7 @@ Represents an interactive input element discovered on a scholarship or governmen
 Analyzes page structure to produce multilingual field-by-field guidance and checklist of required documents.
 
 ### Request Contract
-- **Endpoint:** `POST http://localhost:5000/analyze-form`
+- **Endpoint:** `POST https://formflow-ef1p.onrender.com/analyze-form`
 - **Headers:** `Content-Type: application/json`
 
 | Property | Type | Constraints | Description |
@@ -113,7 +113,7 @@ Analyzes page structure to produce multilingual field-by-field guidance and chec
 Sends base64-encoded document images/PDFs to the Node proxy. Proxy interfaces with Gemini Vision and returns structured field extractions with confidence ratings.
 
 ### Request Contract
-- **Endpoint:** `POST http://localhost:5000/extract-document`
+- **Endpoint:** `POST https://formflow-ef1p.onrender.com/extract-document`
 - **Headers:** `Content-Type: application/json`
 
 | Property | Type | Constraints | Description |

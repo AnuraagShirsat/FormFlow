@@ -54,7 +54,7 @@ A comprehensive security audit of the FormFlow repository was conducted against 
 ### 3. API Key in the Browser
 - **Verified OK**: Grepped `/extension` and `/mock-form` for `GEMINI`, Google API key prefixes, `apiKey`, and `Authorization`.
   - Found zero hardcoded API keys or credentials in extension code.
-  - Extension communicates exclusively with `CONFIG.BACKEND_BASE_URL` (`localhost:5000` or production proxy).
+  - Extension communicates exclusively with `CONFIG.BACKEND_BASE_URL` (`https://formflow-ef1p.onrender.com`).
   - Backend reads `GEMINI_API_KEY` exclusively from server-side environment variables.
 
 ### 4 & 6. Payments
@@ -123,7 +123,7 @@ A comprehensive security audit of the FormFlow repository was conducted against 
 - **Manifest V3**:
   - Permissions are minimal: `["activeTab", "storage", "scripting"]`.
   - No `<all_urls>` permission.
-  - `host_permissions` restricted strictly to backend proxy URLs (`http://localhost:5000/*`, `https://formflow-backend.example.com/*`).
+  - `host_permissions` restricted strictly to the hosted backend URL (`https://formflow-ef1p.onrender.com`).
   - Restrictive CSP: `"extension_pages": "script-src 'self'; object-src 'self'"`.
 - **Logging**:
   - Audited all `console.log` / `console.error` calls.

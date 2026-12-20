@@ -63,9 +63,8 @@ Defined in `.env.example` and loaded by `backend/lib/config.js`:
 | `RATE_LIMIT_PER_MIN` | No | `30` | Parsed as integer in `config.js` and enforced by `express-rate-limit` in `backend/server.js`. |
 
 Extension config (`extension/core/config.js`):
-- `BACKEND_BASE_URL`: `'http://localhost:5000'`
-- `PRODUCTION_BASE_URL`: `'https://formflow-backend.example.com'`
-- `REQUEST_TIMEOUT_MS`: `30000` (30s `AbortController` timeout in `background.js`)
+- `BACKEND_BASE_URL`: `'https://formflow-ef1p.onrender.com'`
+- `REQUEST_TIMEOUT_MS`: `60000` (60s `AbortController` timeout in `background.js`)
 - `STORAGE_KEYS`: `{ PROFILE: 'formflow_profile_v1', SETTINGS: 'formflow_settings_v1' }`
 - `SUPPORTED_LANGUAGES`: `['en', 'kn', 'hi']`
 
