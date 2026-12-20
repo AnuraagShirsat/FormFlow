@@ -14,6 +14,14 @@
  * - Never logs PII to the browser console.
  */
 
+// Offline demonstration toggle:
+// true (default): Uses offline fixtures from window.FormFlow.ui.dummy so demo flows work without a running backend.
+// false: Sends ANALYZE_FORM / EXTRACT_DOCUMENT messages to background service worker and local Node proxy.
+// Can also be overridden before mount via window.FormFlow.USE_DUMMY_DATA = false.
+var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof window.FormFlow.USE_DUMMY_DATA === 'boolean')
+  ? window.FormFlow.USE_DUMMY_DATA
+  : true;
+
 (function (root) {
   'use strict';
 

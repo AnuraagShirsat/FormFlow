@@ -84,10 +84,11 @@ function notFoundHandler(req, res) {
 function errorHandler(err, req, res, next) {
   // Handle payload too large from express.json limit
   if (err.type === 'entity.too.large' || err.status === 413) {
-    return res.status(400).json({
+    return res.status(413).json({
+      success: false,
       error: {
-        code: 'bad_request',
-        message: 'Request payload exceeds 200kb limit'
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload exceeds allowed size limit'
       }
     });
   }
