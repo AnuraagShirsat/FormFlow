@@ -25,8 +25,36 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
 (function (root) {
   'use strict';
 
+  // Prevent duplicate execution if widget script is re-injected
+  if (root.FormFlow && root.FormFlow.__widgetLoaded) {
+    return;
+  }
+
   // Ensure FormFlow namespace exists
   root.FormFlow = root.FormFlow || {};
+  root.FormFlow.__widgetLoaded = true;
+
+  // Offline demonstration toggle:
+  // Reads CONFIG.USE_DUMMY_DATA if available, defaults to false if CONFIG is missing
+  var USE_DUMMY_DATA = (function () {
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return CONFIG.USE_DUMMY_DATA;
+    }
+    if (root.CONFIG && typeof root.CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return root.CONFIG.USE_DUMMY_DATA;
+    }
+    return false;
+  })();
+
+  var getUseDummyData = function () {
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return CONFIG.USE_DUMMY_DATA;
+    }
+    if (root.CONFIG && typeof root.CONFIG.USE_DUMMY_DATA === 'boolean') {
+      return root.CONFIG.USE_DUMMY_DATA;
+    }
+    return USE_DUMMY_DATA;
+  };
 
   // DOM creation helper reference
   var el = (root.FormFlow.ui && root.FormFlow.ui.el) ? root.FormFlow.ui.el : function (tag, text, attrs, children) {
@@ -48,6 +76,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     activeTab: 'checklist', // 'checklist' | 'fields' | 'upload' | 'review' | 'photo'
     language: 'en', // 'en' | 'kn' | 'hi'
     loading: false,
+    coldStartNotice: false,
     errorMessage: '',
     selectedFieldId: null,
     scannedFields: [],
@@ -55,6 +84,26 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     profile: null,
     statusMessage: ''
   };
+
+  // Cold start timer for Render backend waking message
+  var coldStartTimer = null;
+  function startColdStartTimer() {
+    clearColdStartTimer();
+    coldStartTimer = setTimeout(function () {
+      if (state.loading) {
+        state.coldStartNotice = true;
+        render();
+      }
+    }, 6000);
+  }
+
+  function clearColdStartTimer() {
+    if (coldStartTimer) {
+      clearTimeout(coldStartTimer);
+      coldStartTimer = null;
+    }
+    state.coldStartNotice = false;
+  }
 
   // References to mounted DOM containers
   var hostElement = null;
@@ -69,9 +118,11 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   function loadData() {
     state.loading = true;
     state.errorMessage = '';
+    clearColdStartTimer();
     render();
 
-    if (USE_DUMMY_DATA) {
+    if (getUseDummyData()) {
+      clearColdStartTimer();
       // Use offline fixtures matching contract
       var dummy = root.FormFlow.ui.dummy || {};
       state.scannedFields = (typeof root.FormFlow.scanForm === 'function')
@@ -81,10 +132,13 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         ? dummy.analyzeForm[state.language]
         : { fields: [], requiredDocuments: [] };
       state.profile = dummy.profile || {};
+      state.errorMessage = '';
       state.loading = false;
       render();
       return;
     }
+
+    startColdStartTimer();
 
     // Live mode: Scan DOM and request analysis from backend proxy via background worker
     var fields = (typeof root.FormFlow.scanForm === 'function')
@@ -92,11 +146,12 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       : [];
     state.scannedFields = fields;
 
-    // Fetch stored profile from background worker
+    // Fetch stored profile from background worker and re-render on arrival (Task 8: Live-mode race fix)
     if (typeof root.FormFlow.getProfile === 'function') {
       root.FormFlow.getProfile().then(function (res) {
         if (res && res.success && res.profile) {
           state.profile = res.profile;
+          render();
         }
       });
     }
@@ -108,8 +163,10 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         pageTitle: document.title || 'Scholarship Application Form',
         fields: fields
       }).then(function (res) {
+        clearColdStartTimer();
         state.loading = false;
         if (res && res.success && res.data) {
+          state.errorMessage = '';
           state.analysis = res.data;
         } else {
           var errMsg = (res && res.error && res.error.message)
@@ -119,11 +176,13 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         }
         render();
       }).catch(function () {
+        clearColdStartTimer();
         state.loading = false;
         state.errorMessage = 'Network error while contacting form analysis service.';
         render();
       });
     } else {
+      clearColdStartTimer();
       state.loading = false;
       state.errorMessage = 'FormFlow content bridge is not initialized.';
       render();
@@ -138,18 +197,24 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     if (state.language === newLang) return;
     state.language = newLang;
     state.loading = true;
+    state.errorMessage = '';
     state.statusMessage = '';
+    clearColdStartTimer();
     render();
 
-    if (USE_DUMMY_DATA) {
+    if (getUseDummyData()) {
+      clearColdStartTimer();
       var dummy = root.FormFlow.ui.dummy || {};
       if (dummy.analyzeForm && dummy.analyzeForm[newLang]) {
         state.analysis = dummy.analyzeForm[newLang];
+        state.errorMessage = '';
       }
       state.loading = false;
       render();
       return;
     }
+
+    startColdStartTimer();
 
     // Live backend re-analysis in the selected language
     if (typeof root.FormFlow.sendToBackground === 'function') {
@@ -158,8 +223,10 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         pageTitle: document.title || 'Scholarship Application Form',
         fields: state.scannedFields
       }).then(function (res) {
+        clearColdStartTimer();
         state.loading = false;
         if (res && res.success && res.data) {
+          state.errorMessage = '';
           state.analysis = res.data;
         } else {
           state.errorMessage = (res && res.error && res.error.message)
@@ -168,6 +235,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         }
         render();
       }).catch(function () {
+        clearColdStartTimer();
         state.loading = false;
         state.errorMessage = 'Failed to refresh translations.';
         render();
@@ -303,10 +371,21 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       return el('div', 'No form fields detected.', { class: 'ff-empty' });
     }
 
+    // Build label map from scannedFields: id to label (Task 2)
+    var labelMap = {};
+    if (Array.isArray(state.scannedFields)) {
+      state.scannedFields.forEach(function (sf) {
+        if (sf && sf.id && sf.label) {
+          labelMap[sf.id] = sf.label;
+        }
+      });
+    }
+
     var container = el('div', null, { class: 'ff-field-list' });
 
     fields.forEach(function (field) {
       var isExpanded = (state.selectedFieldId === field.id);
+      var displayLabel = labelMap[field.id] || field.label || field.id;
       var explanationText = '';
       if (state.language !== 'en' && field.explanationLocal) {
         explanationText = field.explanationLocal;
@@ -323,7 +402,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       }
 
       var header = el('div', null, { class: 'ff-card-header' }, [
-        el('span', field.id, { class: 'ff-field-title' }),
+        el('span', displayLabel, { class: 'ff-field-title' }),
         el('span', isExpanded ? '▲' : '▼', { class: 'ff-expand-icon' })
       ]);
 
@@ -416,10 +495,15 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       render();
     });
 
+    var titleChildren = [
+      el('span', '✨ FormFlow', { class: 'ff-brand' })
+    ];
+    if (getUseDummyData()) {
+      titleChildren.push(el('span', 'Demo data', { class: 'ff-chip ff-chip-amber' }));
+    }
+
     var header = el('div', null, { class: 'ff-header' }, [
-      el('div', null, { class: 'ff-title' }, [
-        el('span', '✨ FormFlow', { class: 'ff-brand' })
-      ]),
+      el('div', null, { class: 'ff-title' }, titleChildren),
       el('div', null, { class: 'ff-controls' }, [
         el('div', null, { class: 'ff-lang-group' }, langButtons),
         clearBtn,
@@ -428,6 +512,26 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     ]);
 
     return header;
+  }
+
+  /**
+   * Dynamically positions the panel relative to the pill.
+   * If the pill is near the top of the viewport (< 560px), opens panel below (.ff-panel-below).
+   * If the pill is near the left edge (< 390px), aligns panel to the left (.ff-panel-left).
+   */
+  function positionPanel() {
+    if (!panelContainer || !hostElement) return;
+    var rect = hostElement.getBoundingClientRect();
+    if (rect.top < 560) {
+      panelContainer.classList.add('ff-panel-below');
+    } else {
+      panelContainer.classList.remove('ff-panel-below');
+    }
+    if (rect.left < 390) {
+      panelContainer.classList.add('ff-panel-left');
+    } else {
+      panelContainer.classList.remove('ff-panel-left');
+    }
   }
 
   /**
@@ -453,6 +557,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       return;
     }
     panelContainer.classList.remove('ff-hidden');
+    positionPanel();
 
     // Header
     panelContainer.appendChild(buildHeader());
@@ -473,9 +578,24 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     }
 
     if (state.loading) {
-      body.appendChild(el('div', 'Loading form guidance...', { class: 'ff-loading' }));
+      var loadingText = state.coldStartNotice
+        ? 'Waking up the server, this can take up to a minute'
+        : 'Loading form guidance...';
+      body.appendChild(el('div', loadingText, { class: 'ff-loading' }));
     } else if (state.errorMessage) {
-      body.appendChild(el('div', state.errorMessage, { class: 'ff-empty' }));
+      var retryBtn = el('button', 'Retry', {
+        class: 'ff-btn ff-btn-primary ff-retry-btn',
+        type: 'button',
+        'aria-label': 'Retry loading form guidance'
+      });
+      retryBtn.addEventListener('click', function () {
+        loadData();
+      });
+      var errBox = el('div', null, { class: 'ff-error-box' }, [
+        el('div', state.errorMessage, { class: 'ff-error-text' }),
+        retryBtn
+      ]);
+      body.appendChild(errBox);
     } else {
       if (state.activeTab === 'checklist') {
         body.appendChild(buildChecklistView());
@@ -484,7 +604,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       } else if (state.activeTab === 'upload') {
         if (root.FormFlow.ui && typeof root.FormFlow.ui.renderUploadPanel === 'function') {
           root.FormFlow.ui.renderUploadPanel(body, {
-            useDummy: USE_DUMMY_DATA,
+            useDummy: getUseDummyData(),
             getProfile: function () {
               return state.profile;
             },
@@ -533,7 +653,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       } else if (state.activeTab === 'photo') {
         if (root.FormFlow.ui && typeof root.FormFlow.ui.renderFixerPanel === 'function') {
           root.FormFlow.ui.renderFixerPanel(body, {
-            useDummy: USE_DUMMY_DATA
+            useDummy: getUseDummyData()
           });
         }
       }
@@ -579,6 +699,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         hostElement.style.bottom = 'auto';
         hostElement.style.left = Math.max(12, Math.min(window.innerWidth - 180, initialLeft + dx)) + 'px';
         hostElement.style.top = Math.max(12, Math.min(window.innerHeight - 60, initialTop + dy)) + 'px';
+        positionPanel();
       }
     });
 
@@ -595,6 +716,8 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       if (!hasMoved) {
         state.isOpen = !state.isOpen;
         render();
+      } else {
+        positionPanel();
       }
       hasMoved = false;
     });
@@ -608,16 +731,23 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   /**
    * Mounts the widget into document.body inside an isolated closed ShadowRoot.
    * Calling mountWidget() again toggles visibility of the widget panel.
+   * Cleans up stray host elements to guarantee only one pill exists.
    *
    * @returns {HTMLElement} The host container attached to document.body.
    */
   function mountWidget() {
-    // If widget host already exists in the document, toggle panel visibility
-    var existingHost = document.getElementById('formflow-widget-host');
-    if (existingHost && shadowRoot) {
+    // If widget host already exists and is active, toggle panel visibility
+    if (hostElement && shadowRoot && document.body.contains(hostElement)) {
       state.isOpen = !state.isOpen;
+      positionPanel();
       render();
-      return existingHost;
+      return hostElement;
+    }
+
+    // Clean up any stray host elements from prior runs or duplicate injections
+    var strayHosts = document.querySelectorAll('#formflow-widget-host, [data-formflow-ui="true"]');
+    for (var s = 0; s < strayHosts.length; s++) {
+      strayHosts[s].remove();
     }
 
     // 1. Create host element

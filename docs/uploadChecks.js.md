@@ -6,6 +6,9 @@
 ---
 
 ## 2. How It Works Technically
+- **Privacy Helpers (exposed on `window.FormFlow.ui`):**
+  - **`maskAadhaar(val)`** — Receives any string. If it contains a 12-consecutive-digit run, replaces it with `'XXXX XXXX 1234'` (keeping last 4). Returns the sanitized string.
+  - **`sanitizeExtractedField(key, val)`** — Called for every key-value pair returned by the backend extraction endpoint before the UI renders it. Blocks display of any key whose lowercase form is `id_number` or `idnumber` (returns `null`). Applies `maskAadhaar` to any value. Returns `{ displayVal, saveKey, saveVal }` so the display value shown to the student can differ from the value eventually saved to the profile.
 - **File Presence & Size Validation:** Ensures the uploaded file exists, is non-empty, and does not exceed the strict 5 MB (`5 * 1024 * 1024` bytes) threshold.
 - **Magic Number Inspection:** Slices the first 8 bytes of the file and reads them as an `ArrayBuffer` via `FileReader`. It verifies true binary file signatures, ignoring potentially spoofed `file.name` or `file.type` headers:
   - **JPEG:** First 3 bytes match `0xFF 0xD8 0xFF`.
@@ -17,6 +20,9 @@
 ---
 
 ## 3. Judge Questions with Short Answers
+
+**Q: What is `sanitizeExtractedField` and why is it needed?**  
+**A:** It is a privacy gate called on every key-value pair returned by the backend before display or saving. It blocks the `id_number` key entirely (Aadhaar numbers are government-issued biometric IDs and must never appear in the UI), and it masks any 12-digit sequence to `'XXXX XXXX 1234'` using `maskAadhaar`. This protects the student even if the backend returns a full Aadhaar number despite our backend-side sanitization.
 
 **Q: Why inspect binary magic numbers instead of checking file.type or the file extension?**  
 **A:** `file.type` and file extensions are easily spoofed: renaming an executable or malicious script from `payload.exe` to `id_card.jpg` fools standard browser `accept` attributes. Reading the raw first bytes (`FF D8 FF`, `89 50 4E 47`, `25 50 44 46`) proves the file's authentic binary header.

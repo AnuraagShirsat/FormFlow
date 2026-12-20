@@ -3,7 +3,8 @@
 ## 1. What It Does
 `imageFixer.js` is the core image processing utility in FormFlow. It exposes `window.FormFlow.ui.fixImage(file, spec)`, which normalizes student passport photos and scanned signatures to match strict government portal upload criteria. It guarantees that:
 - Images are center-cropped to exact portal pixel dimensions (`widthPx` x `heightPx`) without stretching or distortion.
-- Compression quality is dynamically adjusted to ensure final file size falls below `maxKB`.
+- Compression quality is binary-searched to find the **largest file still at or below `maxKB`**, maximising visual quality within the portal's constraint.
+- If the compressed result is **smaller than `spec.minKB`** (some portals set a minimum), the caller receives an `isBelowMin: true` flag so the UI can show a warning chip.
 - Metadata and hidden payloads (EXIF GPS data, device identifiers) are stripped by re-encoding through an HTML5 Canvas.
 - Memory is strictly managed via safe object URL creation and revocation helpers.
 
@@ -16,11 +17,11 @@
   - If the source is wider than target: preserves full height, crops horizontal sides symmetrically (`(srcW - cropW) / 2`).
   - If the source is taller than target: preserves full width, crops top and bottom symmetrically (`(srcH - cropH) / 2`).
   - Renders pixels onto an in-memory `<canvas>` initialized with a neutral white background (`#FFFFFF`) to cleanly support transparent PNG signatures.
-- **Progressive Compression Optimization:**
-  - Iterates through quality steps: `[0.92, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35]`.
-  - Converts canvas pixels to JPEG via `canvas.toBlob(callback, 'image/jpeg', q)`.
-  - Measures resulting byte size; resolves immediately on the highest quality step where `sizeKB <= spec.maxKB`.
-  - If the image cannot reach `spec.maxKB` without unacceptable quality loss, resolves with a descriptive error.
+- **Binary-Search Compression Optimisation:**
+  - First tests the highest quality (`maxQ = 0.98`). If the resulting file is already within `maxKB`, resolves immediately (fast path for small images).
+  - Then tests the lowest quality (`minQ = 0.05`). If the file is still above `maxKB`, resolves with an error — the image genuinely cannot be compressed further.
+  - Otherwise runs up to 7 bisection iterations between `minQ` and `maxQ`, converging on the highest quality whose blob is ≤ `maxKB`. This guarantees the **best possible quality** within the portal's constraint.
+  - Result includes `isBelowMin: true` and `minKB` when the compressed size is smaller than `spec.minKB`, so the UI panel can warn the student.
 - **Tracked Object URL Helpers:**
   - `createSafeObjectURL(blob)` stores generated URLs in an internal `Set`.
   - `revokeSafeObjectURL(url)` and `revokeAllSafeObjectURLs()` ensure temporary preview URLs are cleanly revoked to avoid browser tab memory bloat.
@@ -36,7 +37,10 @@
 **A:** It computes aspect ratios and uses center-cropping. It scales the image proportionally and crops excess pixels from the edges, guaranteeing the student's face or signature maintains its natural aspect ratio.
 
 **Q: What happens if an image is too blurry or cannot be compressed under the portal's KB limit?**  
-**A:** The quality loop steps down to `0.35`. If the image remains above `spec.maxKB`, it returns a clean error explaining that the file cannot meet the portal's size limit without excessive degradation, prompting the user to upload a cleaner source file.
+**A:** The binary-search bottoms out at quality `0.05`. If the image is still above `spec.maxKB` at that quality, it returns a clean error explaining that the file cannot meet the portal's size limit without excessive degradation, prompting the user to upload a cleaner source file.
+
+**Q: What if the compressed file is smaller than the portal's minimum file size?**  
+**A:** `fixImage` sets `isBelowMin: true` in the result when the output is below `spec.minKB`. The panel then shows an amber warning chip reading *"File is smaller than the portal minimum"* so the student knows to check with the portal before submitting.
 
 ---
 

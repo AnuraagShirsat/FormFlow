@@ -12,14 +12,15 @@
 
 ## 2. How It Works Technically
 - **Specification Ingestion (`GET_SPECS`):** Requests portal dimensions from the background worker via `sendToBackground('GET_SPECS')`. In offline dummy mode (`ctx.useDummy`), uses built-in default specifications from `BUILTIN_FALLBACK_SPECS`.
-- **Unverified Specification Guard:** If `spec.verified === false`, renders an alert notice cautioning the student to verify requirements against their portal's official information bulletin.
+- **Unverified Specification Guard:** If `spec.verified === false`, renders an amber chip reading *"Unverified: check on the official portal"* next to the spec name. Portal dropdown option labels also append " (Unverified)" for such specs. The UI **never** claims a spec is verified — specs without an explicit `verified: true` flag are treated as unverified.
+- **Minimum-Size Warning:** After `fixImage` resolves, checks the returned `isBelowMin` flag. If `true`, shows an amber chip *"File is smaller than the portal minimum"* in the comparison panel alongside the size readout.
 - **Side-by-Side Visual Comparison:**
   - Displays original image preview with file size in KB.
   - Passes the file to `window.FormFlow.ui.fixImage(file, spec)`.
   - Displays the optimized preview with exact pixel dimensions, compressed size, and quality metric.
 - **Client-Side Direct Download:** Creates a temporary download link with `download="photo_<portal>.jpg"`, triggers a virtual click, and revokes the generated object URL immediately after download.
 - **Memory Safety:** Automatically revokes previous preview URLs on file replacement or panel re-rendering via `revokeSafeObjectURL`.
-- **Pure DOM Generation:** Built strictly using `window.FormFlow.ui.el` with zero `innerHTML` or dynamic string evaluation.
+- **Pure DOM Generation:** Built strictly using `window.FormFlow.ui.el` with zero `innerHTML`, dynamic string evaluation, or inline `style` attributes. All layout, chip colours, and comparison layout are driven by CSS classes in `widgetStyles.js` via `adoptedStyleSheets`.
 
 ---
 
@@ -29,7 +30,7 @@
 **A:** Government and scholarship portals in India reject thousands of student applications annually due to mismatched photo aspect ratios or file sizes exceeding arbitrary limits (e.g., 50 KB or 20 KB). Integrating an automated offline fixer solves this hurdle directly in the student's workflow without requiring third-party image editor tools.
 
 **Q: What does the "unverified spec" notice indicate?**  
-**A:** If a portal specification in `specs.json` has `verified: false`, the widget alerts the student that the dimensional requirements are synthetic or pending administrator verification, prompting them to cross-reference their official notification brochure.
+**A:** If a portal specification has `verified !== true`, the widget shows an amber chip *"Unverified: check on the official portal"* next to the spec name, and appends " (Unverified)" to the dropdown option. The UI never claims a spec is verified — only specs with explicit `verified: true` from a trusted data source omit the chip.
 
 **Q: Where are the optimized images saved?**  
 **A:** Nowhere in the browser extension. When the student clicks "Download", the image blob is transferred to the student's local computer download folder. It is never transmitted across the network or stored in extension storage.
