@@ -688,7 +688,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
     });
 
     pill.addEventListener('pointermove', function (e) {
-      if (!isPointerDown) return;
+      if (!isPointerDown || !hostElement) return;
       var dx = e.clientX - startX;
       var dy = e.clientY - startY;
 
@@ -726,6 +726,24 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       isPointerDown = false;
       hasMoved = false;
     });
+  }
+
+  /**
+   * Fully removes the widget from the page and resets mounted DOM references.
+   * Clicking the browser toolbar icon later will re-mount via mountWidget().
+   */
+  function dismissWidget() {
+    state.isOpen = false;
+    state.loading = false;
+    clearColdStartTimer();
+    if (hostElement) {
+      hostElement.remove();
+    }
+    hostElement = null;
+    shadowRoot = null;
+    panelContainer = null;
+    pillButton = null;
+    pillBadge = null;
   }
 
   /**
@@ -778,6 +796,26 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
 
     // 5. Create Floating Pill
     pillBadge = el('span', '0', { class: 'ff-pill-badge' });
+    var pillCloseBtn = el('button', '✕', {
+      class: 'ff-pill-close',
+      type: 'button',
+      title: 'Hide FormFlow',
+      'aria-label': 'Hide FormFlow widget'
+    });
+    pillCloseBtn.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+    });
+    pillCloseBtn.addEventListener('pointerup', function (e) {
+      e.stopPropagation();
+    });
+    pillCloseBtn.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+    });
+    pillCloseBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      dismissWidget();
+    });
+
     pillButton = el('div', null, {
       class: 'ff-pill',
       role: 'button',
@@ -785,7 +823,8 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
       'aria-label': 'FormFlow Assistant'
     }, [
       el('span', '✨ FormFlow', { class: 'ff-pill-text' }),
-      pillBadge
+      pillBadge,
+      pillCloseBtn
     ]);
 
     // Attach dragging and click handlers to the pill
@@ -797,6 +836,9 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
         e.preventDefault();
         state.isOpen = !state.isOpen;
         render();
+      } else if (e.key === 'Escape' && !state.isOpen) {
+        e.preventDefault();
+        dismissWidget();
       }
     });
 
@@ -820,6 +862,7 @@ var USE_DUMMY_DATA = (typeof window !== 'undefined' && window.FormFlow && typeof
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       mountWidget: mountWidget,
+      dismissWidget: dismissWidget,
       state: state
     };
   }
