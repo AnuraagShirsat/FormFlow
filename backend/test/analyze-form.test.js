@@ -344,4 +344,225 @@ test('POST /analyze-form with stubbed Gemini', async (t) => {
       analyzeFormRouter.resetCallGemini();
     }
   });
+
+  await t.test('retries on 503 then succeeds, and stops after 2 retries on 3x 503', async () => {
+    const origFetch = global.fetch;
+    const origErr = console.error;
+    const sleeps = [];
+    const logged = [];
+    console.error = (...args) => logged.push(args.join(' '));
+    analyzeFormRouter.resetCallGemini();
+    analyzeFormRouter.setSleep(async (ms) => { sleeps.push(ms); });
+    analyzeFormRouter.setFallbackModel('');
+
+    try {
+      // 1. 503 then 200
+      let calls = 0;
+      global.fetch = async () => {
+        calls++;
+        if (calls === 1) {
+          return { ok: false, status: 503, headers: new Headers(), json: async () => ({ error: { message: 'overloaded' } }) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    fields: [{ id: 'f1', explanation: 'Name field', explanationLocal: '', example: 'Asha', sourceDocument: '' }],
+                    requiredDocuments: []
+                  })
+                }]
+              }
+            }]
+          })
+        };
+      };
+
+      const okRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Retry OK',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(okRes.status, 200);
+      assert.strictEqual(calls, 2);
+      assert.strictEqual(sleeps.length, 1);
+
+      // 2. 503 three times -> 503 ANALYSIS_UNAVAILABLE
+      calls = 0;
+      sleeps.length = 0;
+      logged.length = 0;
+      global.fetch = async () => {
+        calls++;
+        return { ok: false, status: 503, headers: new Headers(), json: async () => ({ error: { message: 'still overloaded' } }) };
+      };
+
+      const failRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Retry Exhausted',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(failRes.status, 503);
+      assert.strictEqual(failRes.body.error.code, 'ANALYSIS_UNAVAILABLE');
+      assert.strictEqual(calls, 3); // 1 initial + 2 retries
+      assert.strictEqual(sleeps.length, 2);
+      assert.ok(logged[0].includes('attempt=3'));
+      assert.ok(logged[0].includes('fallback=false'));
+      assert.strictEqual(logged[0].includes('TEST_SECRET_API_KEY_DO_NOT_LEAK'), false);
+    } finally {
+      global.fetch = origFetch;
+      console.error = origErr;
+      analyzeFormRouter.resetSleep();
+      analyzeFormRouter.resetFallbackModel();
+      analyzeFormRouter.resetCallGemini();
+    }
+  });
+
+  await t.test('400 is not retried and 429 respects Retry-After capped at 5s', async () => {
+    const origFetch = global.fetch;
+    const origErr = console.error;
+    const sleeps = [];
+    console.error = () => {};
+    analyzeFormRouter.resetCallGemini();
+    analyzeFormRouter.setSleep(async (ms) => { sleeps.push(ms); });
+    analyzeFormRouter.setFallbackModel('test-fallback-model');
+
+    try {
+      // 1. 400 is not retried and does not trigger fallback
+      let calls = 0;
+      global.fetch = async () => {
+        calls++;
+        return { ok: false, status: 400, headers: new Headers(), json: async () => ({ error: { message: 'bad request' } }) };
+      };
+      const badRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Bad Req',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(badRes.status, 503);
+      assert.strictEqual(calls, 1);
+      assert.strictEqual(sleeps.length, 0);
+
+      // 2. 429 respects Retry-After capped at 5s
+      calls = 0;
+      sleeps.length = 0;
+      global.fetch = async () => {
+        calls++;
+        if (calls === 1) {
+          return {
+            ok: false,
+            status: 429,
+            headers: new Headers({ 'Retry-After': '12' }),
+            json: async () => ({ error: { message: 'rate limited' } })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    fields: [{ id: 'f1', explanation: 'Name field', explanationLocal: '', example: 'Asha', sourceDocument: '' }],
+                    requiredDocuments: []
+                  })
+                }]
+              }
+            }]
+          })
+        };
+      };
+
+      const rlRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Rate Limit',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(rlRes.status, 200);
+      assert.strictEqual(calls, 2);
+      assert.deepStrictEqual(sleeps, [5000]);
+    } finally {
+      global.fetch = origFetch;
+      console.error = origErr;
+      analyzeFormRouter.resetSleep();
+      analyzeFormRouter.resetFallbackModel();
+      analyzeFormRouter.resetCallGemini();
+    }
+  });
+
+  await t.test('fallback model is used only after primary retries are exhausted on 503/429', async () => {
+    const origFetch = global.fetch;
+    const origErr = console.error;
+    const calledUrls = [];
+    const logged = [];
+    console.error = (...args) => logged.push(args.join(' '));
+    analyzeFormRouter.resetCallGemini();
+    analyzeFormRouter.setSleep(async () => {});
+    analyzeFormRouter.setFallbackModel('test-fallback-model');
+
+    try {
+      // 1. Primary 503 x3 -> fallback succeeds
+      global.fetch = async (url) => {
+        calledUrls.push(url);
+        if (url.includes('test-fallback-model')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [{
+                content: {
+                  parts: [{
+                    text: JSON.stringify({
+                      fields: [{ id: 'f1', explanation: 'Fallback ok', explanationLocal: '', example: 'Asha', sourceDocument: '' }],
+                      requiredDocuments: []
+                    })
+                  }]
+                }
+              }]
+            })
+          };
+        }
+        return { ok: false, status: 503, headers: new Headers(), json: async () => ({ error: { message: 'primary down' } }) };
+      };
+
+      const fbOkRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Fallback OK',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(fbOkRes.status, 200);
+      assert.strictEqual(fbOkRes.body.fields[0].explanation, 'Fallback ok');
+      assert.strictEqual(calledUrls.length, 4); // 3 primary + 1 fallback
+      assert.ok(calledUrls[3].includes('test-fallback-model'));
+
+      // 2. Primary 503 x3 + fallback 503 -> logs attempt=4 fallback=true without API key
+      calledUrls.length = 0;
+      logged.length = 0;
+      global.fetch = async (url) => {
+        calledUrls.push(url);
+        return { ok: false, status: 503, headers: new Headers(), json: async () => ({ error: { message: 'all down TEST_SECRET_API_KEY_DO_NOT_LEAK' } }) };
+      };
+
+      const fbFailRes = await requestJson(server, 'POST', '/analyze-form', {
+        language: 'en',
+        pageTitle: 'Fallback Fail',
+        fields: [{ id: 'f1', label: 'Full Name', type: 'text', required: true, options: [], hint: '' }]
+      });
+      assert.strictEqual(fbFailRes.status, 503);
+      assert.strictEqual(fbFailRes.body.error.code, 'ANALYSIS_UNAVAILABLE');
+      assert.strictEqual(calledUrls.length, 4);
+      assert.ok(logged[0].includes('attempt=4'));
+      assert.ok(logged[0].includes('fallback=true'));
+      assert.strictEqual(logged[0].includes('TEST_SECRET_API_KEY_DO_NOT_LEAK'), false);
+    } finally {
+      global.fetch = origFetch;
+      console.error = origErr;
+      analyzeFormRouter.resetSleep();
+      analyzeFormRouter.resetFallbackModel();
+      analyzeFormRouter.resetCallGemini();
+    }
+  });
 });

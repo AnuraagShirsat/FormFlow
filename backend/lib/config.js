@@ -41,6 +41,7 @@ const config = {
   // Never expose or print raw key in logs
   geminiApiKey: geminiApiKey.trim(),
   geminiModel: geminiModel.trim(),
+  geminiFallbackModel: (process.env.GEMINI_FALLBACK_MODEL && process.env.GEMINI_FALLBACK_MODEL.trim()) || '',
   allowedOrigin: (process.env.ALLOWED_ORIGIN && process.env.ALLOWED_ORIGIN.trim()) || '',
   port: parseInt(process.env.PORT || '5000', 10),
   rateLimitPerMin: parseInt(process.env.RATE_LIMIT_PER_MIN || '30', 10),

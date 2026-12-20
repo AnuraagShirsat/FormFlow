@@ -52,6 +52,7 @@ The extension talks to the hosted backend at `https://formflow-ef1p.onrender.com
    - `GEMINI_API_KEY`: your Google Gemini API key
    - `ALLOWED_ORIGIN`: `chrome-extension://<EXTENSION_ID>` (must match your loaded extension's ID in `chrome://extensions` **exactly**)
    - `GEMINI_MODEL` *(required)*: set `GEMINI_MODEL` to a current model from Google AI Studio that supports JSON output with a response schema
+   - `GEMINI_FALLBACK_MODEL` *(optional)*: a second current model from Google AI Studio that supports JSON output with a response schema
 3. Deploy and verify the health endpoint returns `{"ok":true}`:
    ```bash
    curl https://<RENDER_URL>/health
@@ -83,6 +84,7 @@ If you prefer to run the backend proxy locally instead of using the hosted servi
    ```env
    GEMINI_API_KEY=
    GEMINI_MODEL=<current-model-supporting-json-schema>
+   GEMINI_FALLBACK_MODEL=
    ALLOWED_ORIGIN=chrome-extension://<your-extension-id>
    PORT=5000
    RATE_LIMIT_PER_MIN=30
