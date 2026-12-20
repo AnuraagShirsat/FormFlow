@@ -5,11 +5,13 @@
  * Renders the interactive Photo and Signature Fixer tab within the FormFlow widget:
  * - Fetches portal photo/signature specifications via GET_SPECS background message.
  * - Allows selecting target government portal and switching between Photo and Signature modes.
- * - Warns user if a specification is unverified (spec.verified === false).
+ * - Warns user if a specification is unverified (spec.verified === false) with chip:
+ *   'Unverified: check on the official portal'. Never claims a spec is verified.
+ * - Displays warning chip 'File is smaller than the portal minimum' if result size < spec.minKB.
  * - Provides file selection and side-by-side before/after preview comparison.
  * - Displays dimensions in pixels and sizes in KB.
  * - Provides one-click download for the optimized artifact.
- * - Built exclusively with window.FormFlow.ui.el (textContent only).
+ * - ZERO inline styles; all styling handled via adoptedStyleSheets classes.
  */
 
 (function (root) {
@@ -32,27 +34,25 @@
     return node;
   };
 
-  // Fallback specs in offline dummy mode
+  // Fallback specs in offline dummy mode (never claims a spec is verified)
   var BUILTIN_FALLBACK_SPECS = [
     {
       id: 'ssp-karnataka',
       name: 'Karnataka State Scholarship Portal (SSP Post-Matric)',
-      photo: { widthPx: 200, heightPx: 230, maxKB: 50, formats: ['jpeg', 'jpg'] },
-      signature: { widthPx: 140, heightPx: 60, maxKB: 50, formats: ['jpeg', 'jpg'] },
-      verified: true
+      photo: { widthPx: 200, heightPx: 230, minKB: 10, maxKB: 50, formats: ['jpeg', 'jpg'] },
+      signature: { widthPx: 140, heightPx: 60, minKB: 5, maxKB: 50, formats: ['jpeg', 'jpg'] }
     },
     {
       id: 'nsp-national',
       name: 'National Scholarship Portal (NSP)',
-      photo: { widthPx: 200, heightPx: 230, maxKB: 50, formats: ['jpeg', 'jpg'] },
-      signature: { widthPx: 140, heightPx: 60, maxKB: 20, formats: ['jpeg', 'jpg'] },
-      verified: true
+      photo: { widthPx: 200, heightPx: 230, minKB: 10, maxKB: 50, formats: ['jpeg', 'jpg'] },
+      signature: { widthPx: 140, heightPx: 60, minKB: 5, maxKB: 20, formats: ['jpeg', 'jpg'] }
     },
     {
       id: 'mock-scholarship-portal',
       name: 'FormFlow Mock Scholarship Portal (Hackathon Test Form)',
-      photo: { widthPx: 200, heightPx: 200, maxKB: 100, formats: ['jpeg', 'jpg', 'png'] },
-      signature: { widthPx: 200, heightPx: 100, maxKB: 50, formats: ['jpeg', 'jpg', 'png'] },
+      photo: { widthPx: 200, heightPx: 200, minKB: 20, maxKB: 100, formats: ['jpeg', 'jpg', 'png'] },
+      signature: { widthPx: 200, heightPx: 100, minKB: 10, maxKB: 50, formats: ['jpeg', 'jpg', 'png'] },
       verified: false
     }
   ];
@@ -104,23 +104,33 @@
       statusBox.className = 'ff-hidden';
     }
 
+    /**
+     * Updates unverified specification notice.
+     * Task 7: If a spec has verified:false, show chip 'Unverified: check on the official portal' next to the spec name.
+     * Never claims a spec is verified.
+     */
     function updateNotice() {
+      while (noticeBox.firstChild) {
+        noticeBox.removeChild(noticeBox.firstChild);
+      }
+
       var currentSpec = specsList.find(function (s) { return s.id === selectedPortalId; }) || specsList[0];
       if (currentSpec && currentSpec.verified === false) {
-        noticeBox.className = 'ff-card ff-chip-red';
-        noticeBox.textContent = 'Notice: This portal specification is unverified by administrators. Please check guidelines.';
+        noticeBox.className = 'ff-m-top-10';
+        var unverifiedChip = el('span', 'Unverified: check on the official portal', {
+          class: 'ff-chip ff-chip-amber'
+        });
+        noticeBox.appendChild(unverifiedChip);
         noticeBox.classList.remove('ff-hidden');
       } else {
-        noticeBox.textContent = '';
         noticeBox.className = 'ff-hidden';
       }
     }
 
     // Portal Dropdown
     var portalSelect = el('select', null, {
-      class: 'ff-btn',
-      id: 'ff-portal-spec-select',
-      style: 'width: 100%; margin-bottom: 8px;'
+      class: 'ff-btn ff-select',
+      id: 'ff-portal-spec-select'
     });
 
     function populatePortalSelect() {
@@ -128,7 +138,8 @@
         portalSelect.removeChild(portalSelect.firstChild);
       }
       specsList.forEach(function (s) {
-        portalSelect.appendChild(el('option', s.name, { value: s.id }));
+        var optLabel = s.name + (s.verified === false ? ' (Unverified)' : '');
+        portalSelect.appendChild(el('option', optLabel, { value: s.id }));
       });
       portalSelect.value = selectedPortalId;
       updateNotice();
@@ -145,24 +156,22 @@
     // Mode Toggle (Photo vs Signature)
     var photoBtn = el('button', 'Passport Photo', {
       type: 'button',
-      class: 'ff-btn ff-btn-primary',
-      style: 'flex: 1;'
+      class: 'ff-btn ff-btn-primary ff-flex-1'
     });
 
     var sigBtn = el('button', 'Signature', {
       type: 'button',
-      class: 'ff-btn',
-      style: 'flex: 1;'
+      class: 'ff-btn ff-flex-1'
     });
 
     function setMode(mode) {
       selectedMode = mode;
       if (mode === 'photo') {
-        photoBtn.className = 'ff-btn ff-btn-primary';
-        sigBtn.className = 'ff-btn';
+        photoBtn.className = 'ff-btn ff-btn-primary ff-flex-1';
+        sigBtn.className = 'ff-btn ff-flex-1';
       } else {
-        photoBtn.className = 'ff-btn';
-        sigBtn.className = 'ff-btn ff-btn-primary';
+        photoBtn.className = 'ff-btn ff-flex-1';
+        sigBtn.className = 'ff-btn ff-btn-primary ff-flex-1';
       }
       if (currentFile) {
         processSelectedImage(currentFile);
@@ -172,9 +181,7 @@
     photoBtn.addEventListener('click', function () { setMode('photo'); });
     sigBtn.addEventListener('click', function () { setMode('signature'); });
 
-    var modeBar = el('div', null, {
-      style: 'display: flex; gap: 8px; margin-bottom: 12px;'
-    }, [photoBtn, sigBtn]);
+    var modeBar = el('div', null, { class: 'ff-mode-bar' }, [photoBtn, sigBtn]);
 
     // File input and picker
     var fileInput = el('input', null, {
@@ -185,8 +192,7 @@
 
     var chooseBtn = el('button', 'Choose image to optimize', {
       type: 'button',
-      class: 'ff-btn ff-btn-primary',
-      style: 'width: 100%;'
+      class: 'ff-btn ff-btn-primary ff-w-full'
     });
 
     chooseBtn.addEventListener('click', function () {
@@ -215,7 +221,7 @@
       var currentSpecObj = specsList.find(function (s) { return s.id === selectedPortalId; }) || specsList[0];
       var targetSpec = (selectedMode === 'photo') ? currentSpecObj.photo : currentSpecObj.signature;
 
-      showStatus('Normalizing dimensions and optimizing quality...', false);
+      showStatus('Optimizing image dimensions and JPEG compression...', false);
 
       // Create preview URL for original
       if (root.FormFlow.ui.createSafeObjectURL) {
@@ -246,6 +252,8 @@
 
     /**
      * Renders side-by-side preview comparison and download button.
+     * Task 7: If the spec has minKB and the result is smaller, show warning chip 'File is smaller than the portal minimum'.
+     *
      * @param {File} original
      * @param {Object} optimized
      * @param {Object} spec
@@ -261,38 +269,47 @@
       var origImg = el('img', null, {
         src: beforePreviewUrl,
         alt: 'Original image preview',
-        style: 'max-width: 100%; max-height: 120px; border-radius: 4px; display: block; margin: 6px auto;'
+        class: 'ff-preview-img'
       });
 
-      var origCard = el('div', null, { class: 'ff-card', style: 'flex: 1; text-align: center;' }, [
-        el('div', 'Original Image', { style: 'font-weight: 600; font-size: 12px;' }),
+      var origCard = el('div', null, { class: 'ff-card ff-preview-card' }, [
+        el('div', 'Original Image', { class: 'ff-card-header' }),
         origImg,
-        el('div', origKB + ' KB', { style: 'font-size: 11px; color: #94a3b8;' })
+        el('div', origKB + ' KB', { class: 'ff-subtext' })
       ]);
 
       // Optimized card
       var optImg = el('img', null, {
         src: afterPreviewUrl,
         alt: 'Optimized image preview',
-        style: 'max-width: 100%; max-height: 120px; border-radius: 4px; display: block; margin: 6px auto; border: 1px solid #38bdf8;'
+        class: 'ff-preview-img ff-preview-img-opt'
       });
 
-      var optCard = el('div', null, { class: 'ff-card', style: 'flex: 1; text-align: center;' }, [
-        el('div', 'Optimized (' + selectedMode.toUpperCase() + ')', { style: 'font-weight: 600; font-size: 12px; color: #38bdf8;' }),
+      var optCardChildren = [
+        el('div', 'Optimized (' + selectedMode.toUpperCase() + ')', { class: 'ff-card-header' }),
         optImg,
-        el('div', optimized.widthPx + 'x' + optimized.heightPx + ' px', { style: 'font-size: 11px; color: #f8fafc;' }),
-        el('div', optimized.sizeKB + ' KB (max ' + spec.maxKB + ' KB)', { style: 'font-size: 11px; color: #4ade80; font-weight: 600;' })
-      ]);
+        el('div', optimized.widthPx + 'x' + optimized.heightPx + ' px', { class: 'ff-preview-dim' }),
+        el('div', optimized.sizeKB + ' KB (max ' + spec.maxKB + ' KB)', { class: 'ff-preview-size' })
+      ];
 
-      var comparisonRow = el('div', null, {
-        style: 'display: flex; gap: 8px; margin-top: 10px;'
-      }, [origCard, optCard]);
+      // Check minKB threshold (Task 7)
+      var targetMinKB = (spec && typeof spec.minKB === 'number') ? spec.minKB : null;
+      if (targetMinKB !== null && optimized.sizeKB < targetMinKB) {
+        optCardChildren.push(
+          el('div', 'File is smaller than the portal minimum', {
+            class: 'ff-chip ff-chip-amber ff-m-top-10'
+          })
+        );
+      }
+
+      var optCard = el('div', null, { class: 'ff-card ff-preview-card' }, optCardChildren);
+
+      var comparisonRow = el('div', null, { class: 'ff-comparison-row' }, [origCard, optCard]);
 
       // Download button
       var downloadBtn = el('button', 'Download ' + selectedMode + '.jpg', {
         type: 'button',
-        class: 'ff-btn ff-btn-primary',
-        style: 'width: 100%; margin-top: 10px;'
+        class: 'ff-btn ff-btn-primary ff-w-full ff-m-top-10'
       });
 
       downloadBtn.addEventListener('click', function () {
@@ -314,11 +331,11 @@
       previewContainer.classList.remove('ff-hidden');
     }
 
-    // Build overall layout
-    container.appendChild(el('div', '1. Select Target Portal Specifications', { style: 'font-weight: 600; margin-bottom: 6px;' }));
+    // Build overall layout with clean CSS classes
+    container.appendChild(el('div', '1. Select Target Portal Specifications', { class: 'ff-section-title' }));
     container.appendChild(portalSelect);
     container.appendChild(noticeBox);
-    container.appendChild(el('div', '2. Select Upload Category', { style: 'font-weight: 600; margin-bottom: 6px;' }));
+    container.appendChild(el('div', '2. Select Upload Category', { class: 'ff-section-title' }));
     container.appendChild(modeBar);
     container.appendChild(chooseBtn);
     container.appendChild(fileInput);
